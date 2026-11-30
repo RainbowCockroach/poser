@@ -19,6 +19,7 @@ import { DEFAULT_LIGHTS, LIGHT_PRESETS, MAX_INTENSITY, newLight, placementOf, po
 import { newProp, PROP_KINDS, propBoxes, MAX_PROP_SIZE, MIN_PROP_SIZE, type PropKind } from '../core/props';
 import type { PropEntry } from './Props';
 import type { ReferencePicture } from './ReferenceImage';
+import { ColorPicker } from './ColorPicker';
 import { motionWords, partName } from './labels';
 import { Outliner, type ObjectRef } from './Outliner';
 import { Icon, type IconName } from './Icon';
@@ -842,7 +843,7 @@ function BodyCard({ selected, onUpdateCharacter, onUpdateReference, onRemoveChar
     const file = event.target.files?.[0];
     if (!file) return;
     if (selected.reference) URL.revokeObjectURL(selected.reference.url);
-    onUpdateReference(selected.id, { url: URL.createObjectURL(file), opacity: selected.reference?.opacity ?? 0.6, offset: [0, 0], scale: 1, stretch: 1, isAdjusting: true });
+    onUpdateReference(selected.id, { url: URL.createObjectURL(file), opacity: selected.reference?.opacity ?? 0.6, offset: [0, 0], height: profile.heightCm / 100, stretch: 1, isAdjusting: true });
   };
   const reference = selected.reference;
   const setReference = (change: Partial<ReferencePicture>) => onUpdateReference(selected.id, { ...reference!, ...change });
@@ -853,10 +854,7 @@ function BodyCard({ selected, onUpdateCharacter, onUpdateReference, onRemoveChar
         Name
         <input value={profile.name} onChange={(event) => setProfile({ name: event.target.value })} />
       </label>
-      <label className="field">
-        Color
-        <input type="color" value={profile.color} onChange={(event) => setProfile({ color: event.target.value })} />
-      </label>
+      <ColorPicker label="Color" value={profile.color} onChange={(color) => setProfile({ color })} />
       <Slider label="Height" unit=" cm" min={50} max={260} step={1} value={profile.heightCm} onChange={(heightCm) => setProfile({ heightCm })} />
       {PROPORTION_SLIDERS.map((slider) => (
         <Slider
@@ -875,7 +873,7 @@ function BodyCard({ selected, onUpdateCharacter, onUpdateReference, onRemoveChar
 
       <h3>Reference image</h3>
       <p className="hint">
-        A picture to shape the character against, placed behind it at its height. Turn on "Adjust on canvas" to drag the picture, zoom it with the mouse wheel, or pull a
+        A picture to shape the character against, placed behind it at its height; it then keeps its size while you reshape the character. Turn on "Adjust on canvas" to drag the picture, zoom it with the mouse wheel, or pull a
         corner to resize it (Shift stretches it). The flat front view lines them up.
       </p>
       <div className="row">
@@ -893,10 +891,10 @@ function BodyCard({ selected, onUpdateCharacter, onUpdateReference, onRemoveChar
             <button className={reference.isAdjusting ? 'is-active' : ''} aria-pressed={reference.isAdjusting} onClick={() => setReference({ isAdjusting: !reference.isAdjusting })}>
               Adjust on canvas
             </button>
-            <button onClick={() => setReference({ offset: [0, 0], scale: 1, stretch: 1 })}>Fit to character</button>
+            <button onClick={() => setReference({ offset: [0, 0], height: profile.heightCm / 100, stretch: 1 })}>Fit to character</button>
           </div>
           <Slider label="Opacity" min={0.1} max={1} step={0.05} value={reference.opacity} onChange={(opacity) => setReference({ opacity })} />
-          <Slider label="Size" unit="×" min={0.25} max={4} step={0.01} value={reference.scale} onChange={(scale) => setReference({ scale })} />
+          <Slider label="Image height" unit=" cm" min={20} max={500} step={1} value={Math.round(reference.height * 100)} onChange={(centimeters) => setReference({ height: centimeters / 100 })} />
           <Slider label="Width" unit="×" min={0.5} max={2} step={0.01} value={reference.stretch} onChange={(stretch) => setReference({ stretch })} />
           <Slider label="Left / right" unit=" m" min={-2} max={2} step={0.005} value={reference.offset[0]} onChange={(x) => setReference({ offset: [x, reference.offset[1]] })} />
           <Slider label="Up / down" unit=" m" min={-2} max={2} step={0.005} value={reference.offset[1]} onChange={(y) => setReference({ offset: [reference.offset[0], y] })} />
@@ -947,10 +945,7 @@ function PropCard({ prop, onChangeProps, onToggleLock, onRemoveObject }: PanelPr
           onChange={(value) => updateProp({ size: prop.size.map((current, index) => (index === axis ? value : current)) as PropEntry['size'] })}
         />
       ))}
-      <label className="field">
-        Color
-        <input type="color" value={prop.color} onChange={(event) => updateProp({ color: event.target.value })} />
-      </label>
+      <ColorPicker label="Color" value={prop.color} onChange={(color) => updateProp({ color })} />
       <div className="tools">
         <Tool icon="lock" label="Lock" title="A locked prop can't be clicked or moved (key L)" onClick={() => onToggleLock({ kind: 'prop', id: prop.id })} />
         <Tool icon="trash" label="Remove" title="Remove this prop (key Delete; undo brings it back)" isDanger onClick={() => onRemoveObject({ kind: 'prop', id: prop.id })} />
@@ -1052,15 +1047,9 @@ function LightCard({ light, onChangeLights, onToggleLock, onRemoveObject, onShow
           <button onClick={() => onShowLight(light.id)}>Show on stage</button>
         </>
       )}
-      <label className="field">
-        Color
-        <input type="color" value={light.color} onChange={(event) => updateLight({ color: event.target.value })} />
-      </label>
+      <ColorPicker label="Color" value={light.color} onChange={(color) => updateLight({ color })} />
       {light.kind === 'ambient' && (
-        <label className="field">
-          Floor bounce color
-          <input type="color" value={light.groundColor ?? light.color} onChange={(event) => updateLight({ groundColor: event.target.value })} />
-        </label>
+        <ColorPicker label="Floor bounce color" value={light.groundColor ?? light.color} onChange={(groundColor) => updateLight({ groundColor })} />
       )}
       <Slider label="Brightness" min={0} max={MAX_INTENSITY} step={0.05} value={light.intensity} onChange={(intensity) => updateLight({ intensity })} />
       {light.kind !== 'ambient' && (
@@ -1122,10 +1111,7 @@ function SceneCard({ background, selected, onChangeLights, onChangeBackground, o
           />
         ))}
       </div>
-      <label className="field">
-        Background
-        <input type="color" value={background} onChange={(event) => onChangeBackground(event.target.value)} />
-      </label>
+      <ColorPicker label="Background" value={background} onChange={onChangeBackground} />
     </>
   );
 }

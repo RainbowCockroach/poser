@@ -1096,8 +1096,11 @@ function Stage(props: StageProps) {
     props.onExported();
   }, [exportRequest]);
   const leftmost = Math.min(0, ...characters.map((character) => character.pose.position?.[0] ?? 0));
-  const focusX = selected?.pose.position?.[0] ?? 0;
-  const focusHeight = selected ? selected.profile.heightCm / 100 : 1.7;
+  // Framed once per character, so reshaping it against a reference picture doesn't zoom the flat view along with it.
+  const { focusX, focusHeight } = useMemo(
+    () => ({ focusX: selected?.pose.position?.[0] ?? 0, focusHeight: selected ? selected.profile.heightCm / 100 : 1.7 }),
+    [isFrontView, selected?.id],
+  );
 
   const rulerTicks: number[] = [];
   for (let centimeters = 0; centimeters <= RULER_HEIGHT_METERS * 100; centimeters += 10) rulerTicks.push(centimeters);

@@ -1,7 +1,8 @@
 /*
- * A character's reference picture: a flat image standing behind it, facing the flat front view, as tall as the
- * character at first. With "Adjust on canvas" on, dragging the picture moves it, the mouse wheel over it zooms around
- * the pointer, and dragging a corner resizes it from the opposite corner (hold Shift to stretch it freely).
+ * A character's reference picture: a flat image standing behind it, facing the flat front view. It starts as tall
+ * as the character, then keeps its size in meters, so reshaping the character leaves it alone.
+ * With "Adjust on canvas" on, dragging the picture moves it, the mouse wheel over it zooms around the pointer, and
+ * dragging a corner resizes it from the opposite corner (hold Shift to stretch it freely).
  * The picture is a local blob URL for this visit only, so it is never saved and undo leaves it alone.
  */
 
@@ -20,15 +21,15 @@ export interface ReferencePicture {
   opacity: number;
   // Meters from the starting place: centered on the character with its bottom on the floor.
   offset: [number, number];
-  // 1 = as tall as the character.
-  scale: number;
+  // Meters, fixed once chosen, so reshaping the character doesn't move or resize the picture.
+  height: number;
   // Width on top of the picture's own proportions; 1 = undistorted.
   stretch: number;
   isAdjusting: boolean;
 }
 
-const MIN_REFERENCE_SCALE = 0.1;
-const MAX_REFERENCE_SCALE = 10;
+const MIN_HEIGHT_METERS = 0.1;
+const MAX_HEIGHT_METERS = 20;
 const DISTANCE_BEHIND_CHARACTER = 0.4;
 const WHEEL_ZOOM_SPEED = 0.0015;
 const WHEEL_LINE_PIXELS = 16;
@@ -75,13 +76,10 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
   if (!texture) return null;
   const image = texture.image as HTMLImageElement;
   const aspect = image.width / image.height;
-  const characterHeight = character.profile.heightCm / 100;
-  const height = characterHeight * reference.scale;
-  const width = characterHeight * aspect * reference.scale * reference.stretch;
+  const height = reference.height;
+  const width = height * aspect * reference.stretch;
   const [characterX, , characterZ] = character.pose.position ?? [0, 0, 0];
   const center = new Vector3(characterX + reference.offset[0], height / 2 + reference.offset[1], characterZ - DISTANCE_BEHIND_CHARACTER);
-  const minHeight = characterHeight * MIN_REFERENCE_SCALE;
-  const maxHeight = characterHeight * MAX_REFERENCE_SCALE;
   const handleSize = Math.min(0.08, Math.max(0.025, Math.min(width, height) * 0.05));
 
   const plane = new Plane(new Vector3(0, 0, 1), -center.z);
@@ -93,12 +91,11 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
   };
 
   const place = (newCenter: Vector3, newWidth: number, newHeight: number) => {
-    const scale = newHeight / characterHeight;
     onChange({
       ...reference,
       offset: [roundToThousandths(newCenter.x - characterX), roundToThousandths(newCenter.y - newHeight / 2)],
-      scale: roundToThousandths(scale),
-      stretch: roundToThousandths(newWidth / (characterHeight * aspect * scale)),
+      height: roundToThousandths(newHeight),
+      stretch: roundToThousandths(newWidth / (newHeight * aspect)),
     });
   };
 
@@ -134,7 +131,7 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
     const { clientX, clientY, deltaY, deltaMode } = event.nativeEvent;
     const pointer = pointerAt(clientX, clientY) ?? center.clone();
     const pixels = deltaMode === 1 ? deltaY * WHEEL_LINE_PIXELS : deltaY;
-    const newHeight = Math.min(maxHeight, Math.max(minHeight, height * Math.exp(-pixels * WHEEL_ZOOM_SPEED)));
+    const newHeight = Math.min(MAX_HEIGHT_METERS, Math.max(MIN_HEIGHT_METERS, height * Math.exp(-pixels * WHEEL_ZOOM_SPEED)));
     const factor = newHeight / height;
     place(pointer.clone().add(center.clone().sub(pointer).multiplyScalar(factor)), width * factor, newHeight);
   };
@@ -143,9 +140,9 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
     const opposite = new Vector3(center.x - (signX * width) / 2, center.y - (signY * height) / 2, center.z);
     startDrag(event, (movement, moveEvent) => {
       let newWidth = Math.max(MIN_SIDE_METERS, width + signX * movement.x);
-      let newHeight = Math.min(maxHeight, Math.max(minHeight, height + signY * movement.y));
+      let newHeight = Math.min(MAX_HEIGHT_METERS, Math.max(MIN_HEIGHT_METERS, height + signY * movement.y));
       if (!moveEvent.shiftKey) {
-        const factor = Math.min(maxHeight / height, Math.max(minHeight / height, Math.max(newWidth / width, newHeight / height)));
+        const factor = Math.min(MAX_HEIGHT_METERS / height, Math.max(MIN_HEIGHT_METERS / height, Math.max(newWidth / width, newHeight / height)));
         newWidth = width * factor;
         newHeight = height * factor;
       }
