@@ -6,7 +6,7 @@
 
 // #region Setup
 import { describe, expect, it } from 'vitest';
-import { distanceForLens, fieldOfViewDegrees, fisheyeEquivalentLensMm, fisheyePoint, fisheyeRay, FISHEYE_HALF_DIAGONAL_DEGREES, normalizeView } from './camera.ts';
+import { distanceForLens, fieldOfViewDegrees, fisheyeEquivalentLensMm, fisheyePoint, fisheyeRay, DEFAULT_FISHEYE_DEGREES, normalizeView } from './camera.ts';
 // #endregion
 
 // #region Tests
@@ -29,16 +29,25 @@ describe('camera', () => {
     expect(normalizeView({ position: [0, 1] as never, target: [0, 1, 0] })).toBeNull();
     expect(normalizeView({ position: [0, 1, 0], target: [0, 1, 0] })).toBeNull();
   });
-  it('bends fisheye rays evenly by angle, reaching 75° in the corners, and maps them back', () => {
+  it('bends fisheye rays evenly by angle, reaching half the fisheye angle in the corners, and maps them back', () => {
     const halfDiagonal = Math.hypot(1.6, 1);
-    const [cornerX, cornerY] = fisheyeRay(1.6, 1, halfDiagonal);
-    expect((Math.atan(Math.hypot(cornerX, cornerY)) * 180) / Math.PI).toBeCloseTo(FISHEYE_HALF_DIAGONAL_DEGREES, 3);
-    const [backX, backY] = fisheyePoint(...fisheyeRay(0.7, -0.3, halfDiagonal), halfDiagonal);
-    expect(backX).toBeCloseTo(0.7, 6);
-    expect(backY).toBeCloseTo(-0.3, 6);
-    expect(fisheyeEquivalentLensMm(halfDiagonal)).toBeGreaterThan(14);
-    expect(fisheyeEquivalentLensMm(halfDiagonal)).toBeLessThan(24);
-    expect(normalizeView({ position: [0, 1, 3], target: [0, 1, 0], lensMm: 33, fisheye: true })?.fisheye).toBe(true);
+    for (const degrees of [100, DEFAULT_FISHEYE_DEGREES, 160]) {
+      const [cornerX, cornerY] = fisheyeRay(1.6, 1, halfDiagonal, degrees);
+      expect((Math.atan(Math.hypot(cornerX, cornerY)) * 180) / Math.PI).toBeCloseTo(degrees / 2, 3);
+      const [backX, backY] = fisheyePoint(...fisheyeRay(0.7, -0.3, halfDiagonal, degrees), halfDiagonal, degrees);
+      expect(backX).toBeCloseTo(0.7, 6);
+      expect(backY).toBeCloseTo(-0.3, 6);
+    }
+    expect(fisheyeEquivalentLensMm(halfDiagonal, DEFAULT_FISHEYE_DEGREES)).toBeGreaterThan(14);
+    expect(fisheyeEquivalentLensMm(halfDiagonal, DEFAULT_FISHEYE_DEGREES)).toBeLessThan(24);
+    expect(fisheyeEquivalentLensMm(halfDiagonal, 100)).toBeGreaterThan(fisheyeEquivalentLensMm(halfDiagonal, 160));
+  });
+  it('keeps the fisheye angle only with the fisheye on, clamped, and leaves out the default', () => {
+    const view = { position: [0, 1, 3] as [number, number, number], target: [0, 1, 0] as [number, number, number], lensMm: 33 };
+    expect(normalizeView({ ...view, fisheye: true })).toEqual({ ...view, fisheye: true });
+    expect(normalizeView({ ...view, fisheye: true, fisheyeDegrees: 200 })?.fisheyeDegrees).toBe(160);
+    expect(normalizeView({ ...view, fisheye: true, fisheyeDegrees: 120.4 })?.fisheyeDegrees).toBe(120);
+    expect(normalizeView({ ...view, fisheyeDegrees: 120 })?.fisheyeDegrees).toBeUndefined();
   });
 });
 // #endregion

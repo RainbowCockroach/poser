@@ -126,12 +126,13 @@ no wheel or middle button), so extra buttons and keys are only faster ways.
     clicked and dragged (they slide at their height and keep their aim); new lamps and spots appear in view near the
     selected character. On phones the list is a sheet over the stage (layers button, or tap the card's title) that
     closes once a row is picked; each row has show/hide, lock and remove.
-18. ✅ Fisheye, hide, focus. Fisheye is an equidistant projection reaching 75° in the picture's corners
-    (`fisheyeRay` in core/camera.ts). The app draws with a very wide normal camera and bends the picture in a screen
+18. ✅ Fisheye, hide, focus. Fisheye is an equidistant projection reaching half its angle in the picture's corners
+    (`fisheyeRay` in core/camera.ts); the angle is 100°–160° corner to corner (150° default, a slider in the Camera
+    card, `fisheyeDegrees` in the view; changing it moves the camera so the middle keeps its size). The app draws with a very wide normal camera and bends the picture in a screen
     shader that also finishes the colors (ACES, sRGB) over the plain background; every pointer-to-ray conversion
     goes through the same bend (`src/app/fisheyeView.ts`), so posing works through it. Switching it on moves the
     camera in to the normal lens that shows the middle at the same size. The bend stretches the middle of the wide
-    picture about 2.85×, so a still frame draws it that much sharper (budget 12 M pixels, 5 M on phones, within the
+    picture about 2.85× at 150° (4× at 160°), so a still frame draws it that much sharper (budget 12 M pixels, 5 M on phones, within the
     card's largest image); while the camera or a drag moves it draws at screen size and one sharp frame follows
     220 ms after. A cube map (six renders, drei's Fisheye) would only be needed to see behind the camera. The CLI traces fisheye rays directly. The
     objects list has an eye per object (hidden: not drawn, not clickable, not a seat to land on, a light is off;

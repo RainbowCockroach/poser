@@ -11,13 +11,14 @@
 
 // #region Setup
 import { Color, Vector2 } from 'three';
-import { FISHEYE_HALF_DIAGONAL_DEGREES, fisheyePoint, fisheyeRay } from '../core/camera';
+import { DEFAULT_FISHEYE_DEGREES, fisheyePoint, fisheyeRay } from '../core/camera';
 // #endregion
 
 // #region Config
 // Shared with the drag code and click picking; written only by the stage (updateFisheyeView).
 export const fisheyeView = {
   isOn: false,
+  fisheyeDegrees: DEFAULT_FISHEYE_DEGREES,
   aspect: 1,
   // Where the middle of the view is, in screen units from -1 to 1 (it moves left when the card covers the right).
   centerX: 0,
@@ -37,7 +38,7 @@ export const FISHEYE_SHADER = {
     centerX: { value: 0 },
     halfDiagonal: { value: Math.SQRT2 },
     sourceHalfTangent: { value: 1 },
-    maxAngle: { value: (FISHEYE_HALF_DIAGONAL_DEGREES * Math.PI) / 180 },
+    maxAngle: { value: (DEFAULT_FISHEYE_DEGREES * Math.PI) / 360 },
     // The scene background as a screen color, and whether a saved image keeps it see-through instead.
     background: { value: new Color() },
     isTransparent: { value: false },
@@ -91,20 +92,21 @@ export const FISHEYE_SHADER = {
 // #endregion
 
 // #region Main flow
-export function updateFisheyeView(isOn: boolean, aspect: number, centerX: number) {
+export function updateFisheyeView(isOn: boolean, fisheyeDegrees: number, aspect: number, centerX: number) {
   fisheyeView.isOn = isOn;
+  fisheyeView.fisheyeDegrees = fisheyeDegrees;
   fisheyeView.aspect = aspect;
   fisheyeView.centerX = centerX;
   // The farthest corner from the middle of the view sees the full fisheye angle.
   fisheyeView.halfDiagonal = Math.hypot(aspect * (1 + Math.abs(centerX)), 1);
-  fisheyeView.sourceHalfTangent = Math.tan((FISHEYE_HALF_DIAGONAL_DEGREES * Math.PI) / 180) / fisheyeView.halfDiagonal;
+  fisheyeView.sourceHalfTangent = Math.tan((fisheyeDegrees * Math.PI) / 360) / fisheyeView.halfDiagonal;
 }
 
-// The bend stretches the middle of the wide picture by tan(75°) / 75° ≈ 2.85, so drawn at screen size the middle goes
+// The bend stretches the middle of the wide picture by tan(75°) / 75° ≈ 2.85 at 150° (4 at 160°), so drawn at screen size the middle goes
 // soft. A still frame draws the wide picture that much sharper, as far as a memory budget (smaller on phones) and
 // the graphics card's largest image allow; frames while moving stay at screen size.
 export function sourceSharpnessScale(screenWidthPixels: number, screenHeightPixels: number, maxTextureSize: number): number {
-  const maxAngle = (FISHEYE_HALF_DIAGONAL_DEGREES * Math.PI) / 180;
+  const maxAngle = (fisheyeView.fisheyeDegrees * Math.PI) / 360;
   const stretch = Math.tan(maxAngle) / maxAngle;
   const budget = matchMedia('(pointer: coarse)').matches ? SHARP_PIXELS_ON_PHONES : SHARP_PIXELS;
   const byBudget = Math.sqrt(budget / Math.max(1, screenWidthPixels * screenHeightPixels));
@@ -120,16 +122,16 @@ export function sourceFieldOfViewDegrees(): number {
 // A pointer on the drawn (bent) picture, to the same spot on the wide camera's picture, both from -1 to 1.
 export function toSourcePointer(screen: Vector2): Vector2 {
   if (!fisheyeView.isOn) return screen;
-  const { aspect, centerX, halfDiagonal, sourceHalfTangent } = fisheyeView;
-  const [planeX, planeY] = fisheyeRay((screen.x - centerX) * aspect, screen.y, halfDiagonal);
+  const { aspect, centerX, halfDiagonal, sourceHalfTangent, fisheyeDegrees } = fisheyeView;
+  const [planeX, planeY] = fisheyeRay((screen.x - centerX) * aspect, screen.y, halfDiagonal, fisheyeDegrees);
   return new Vector2(planeX / (sourceHalfTangent * aspect) + centerX, planeY / sourceHalfTangent);
 }
 
 // A point the wide camera projects (Vector3.project), to where it is drawn on the bent picture.
 export function toScreenPoint(source: Vector2): Vector2 {
   if (!fisheyeView.isOn) return source;
-  const { aspect, centerX, halfDiagonal, sourceHalfTangent } = fisheyeView;
-  const [x, y] = fisheyePoint((source.x - centerX) * sourceHalfTangent * aspect, source.y * sourceHalfTangent, halfDiagonal);
+  const { aspect, centerX, halfDiagonal, sourceHalfTangent, fisheyeDegrees } = fisheyeView;
+  const [x, y] = fisheyePoint((source.x - centerX) * sourceHalfTangent * aspect, source.y * sourceHalfTangent, halfDiagonal, fisheyeDegrees);
   return new Vector2(x / aspect + centerX, y);
 }
 // #endregion

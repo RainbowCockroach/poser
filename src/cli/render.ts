@@ -14,7 +14,7 @@ import { forwardKinematics, solvePose, type Pose } from '../core/pose.ts';
 import type { SceneLight } from '../core/lights.ts';
 import type { Rig } from '../core/rig.ts';
 import { propBoxes, type SceneProp } from '../core/props.ts';
-import { fieldOfViewDegrees, fisheyeEquivalentLensMm, fisheyeRay, type CameraView } from '../core/camera.ts';
+import { clampFisheyeDegrees, fieldOfViewDegrees, fisheyeEquivalentLensMm, fisheyeRay, type CameraView } from '../core/camera.ts';
 // #endregion
 
 // #region Types and config
@@ -40,6 +40,8 @@ export interface RenderOptions {
   lensMm?: number;
   // A fisheye picture (also taken from `camera.fisheye`).
   fisheye?: boolean;
+  // Its angle corner to corner (else `camera.fisheyeDegrees`, else 150).
+  fisheyeDegrees?: number;
   // An exact camera (a view saved in the app); replaces `view` and the framing.
   camera?: CameraView;
 }
@@ -128,8 +130,9 @@ export function renderScene(scene: RenderScene, options: RenderOptions): { width
   const aspect = options.width / options.height;
   const isFisheye = options.fisheye === true || options.camera?.fisheye === true;
   const halfDiagonal = Math.hypot(aspect, 1);
+  const fisheyeDegrees = clampFisheyeDegrees(options.fisheyeDegrees ?? options.camera?.fisheyeDegrees);
   // A fisheye frames like the normal lens that shows the middle at the same size.
-  const lensMm = isFisheye ? fisheyeEquivalentLensMm(halfDiagonal) : (options.camera?.lensMm ?? options.lensMm);
+  const lensMm = isFisheye ? fisheyeEquivalentLensMm(halfDiagonal, fisheyeDegrees) : (options.camera?.lensMm ?? options.lensMm);
   const verticalHalf = ((lensMm ? fieldOfViewDegrees(lensMm) : FIELD_OF_VIEW_DEGREES) * Math.PI) / 360;
   const viewDirection = options.camera ? new Vector3(...options.camera.position).sub(new Vector3(...options.camera.target)).normalize() : new Vector3(...VIEWS[options.view]).normalize();
   const forward = viewDirection.clone().negate();
@@ -160,7 +163,7 @@ export function renderScene(scene: RenderScene, options: RenderOptions): { width
       const screenX = ((column + 0.5) / width) * 2 - 1;
       const screenY = 1 - ((row + 0.5) / height) * 2;
       if (isFisheye) {
-        const [planeX, planeY] = fisheyeRay(screenX * aspect, screenY, halfDiagonal);
+        const [planeX, planeY] = fisheyeRay(screenX * aspect, screenY, halfDiagonal, fisheyeDegrees);
         direction.copy(forward).addScaledVector(right, planeX).addScaledVector(up, planeY).normalize();
       } else {
         direction.copy(forward).addScaledVector(right, screenX * halfHeight * aspect).addScaledVector(up, screenY * halfHeight).normalize();

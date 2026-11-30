@@ -88,7 +88,8 @@ won't let it be clicked or moved until it is unlocked (props and lights take `"l
 light is off); `hold` and `touch` targets still work on it, and `hold` leaves it still.
 
 Camera (optional): `"camera": { "position": [1.5, 0.5, 2], "target": [0, 0.9, 0], "lensMm": 24 }` (add `"fisheye": true`
-for a fisheye picture; `render --fisheye` does it for one render) is the view the app
+for a fisheye picture, and `"fisheyeDegrees": 100`–`160` corner to corner for a milder or stronger bend, 150 if left out;
+`render --fisheye` or `--fisheye-angle 120` does it for one render) is the view the app
 opens with; `"views"` is a list of the same with a `"name"`. `lensMm` is a full-frame lens (24 wide, 50 normal,
 85 portrait); wide lenses exaggerate depth, which artists use for dramatic poses.
 

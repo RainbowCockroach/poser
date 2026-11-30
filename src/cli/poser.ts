@@ -19,7 +19,7 @@ import { BODY_PARTS, findOverlaps, separate, touch, type PosedCharacter, type To
 import { holdHands } from '../core/holding.ts';
 import { MAX_SHARE_LINK_LENGTH } from '../core/share.ts';
 import { applyHandShape, HAND_SHAPES, type HandSide } from '../core/hands.ts';
-import { normalizeView, type CameraView } from '../core/camera.ts';
+import { DEFAULT_FISHEYE_DEGREES, normalizeView, type CameraView } from '../core/camera.ts';
 import { newProp, normalizeProp, PROP_KINDS, propBoxes, type PropKind, type SceneProp } from '../core/props.ts';
 import { renderScene, VIEWS, type View } from './render.ts';
 import { encodePng } from './png.ts';
@@ -73,7 +73,8 @@ const ARGUMENT_HELP: Record<string, string> = {
   width: 'image width in pixels (default 1200)',
   height: 'image height in pixels (default 900)',
   transparent: 'true for a transparent background',
-  fisheye: 'true for a fisheye picture (straight lines bow outward, 150° across the corners)',
+  fisheye: 'true for a fisheye picture (straight lines bow outward, 150° across the corners unless --fisheye-angle)',
+  fisheye_angle: 'fisheye angle corner to corner, 100 (mild) to 160 (strong) degrees; turns the fisheye on',
   site: 'the Poser site the link opens (default: the GitHub Pages site)',
   focus: 'render a close-up of one body part (e.g. hand_l, head, foot_r) of --character (default the first)',
   shape: `hand shape: ${Object.keys(HAND_SHAPES).join(', ')}`,
@@ -91,7 +92,7 @@ const COMMANDS: Record<string, Command> = {
   render: {
     summary: 'Render the scene to a PNG.',
     positional: ['scene'],
-    options: { view: 'string', lens: 'number', fisheye: 'boolean', width: 'number', height: 'number', out: 'string', transparent: 'boolean', focus: 'string', character: 'string' },
+    options: { view: 'string', lens: 'number', fisheye: 'boolean', fisheye_angle: 'number', width: 'number', height: 'number', out: 'string', transparent: 'boolean', focus: 'string', character: 'string' },
     run: (args) => {
       const scene = readScene(args);
       const viewName = typeof args.view === 'string' ? args.view : scene.camera ? 'camera' : 'three-quarter';
@@ -134,7 +135,7 @@ const COMMANDS: Record<string, Command> = {
           lights: (scene.lights ?? DEFAULT_LIGHTS).filter((light) => !('hidden' in light && light.hidden)),
           background: scene.background ?? DEFAULT_BACKGROUND,
         },
-        { width, height, view, focus, lensMm, fisheye: args.fisheye === true || args.fisheye === 'true', camera: isPreset || focus ? undefined : { ...savedView!, lensMm: lensMm ?? savedView!.lensMm }, isTransparent: args.transparent === true || args.transparent === 'true' },
+        { width, height, view, focus, lensMm, fisheye: args.fisheye === true || args.fisheye === 'true' || args.fisheye_angle !== undefined, fisheyeDegrees: args.fisheye_angle === undefined ? undefined : Number(args.fisheye_angle), camera: isPreset || focus ? undefined : { ...savedView!, lensMm: lensMm ?? savedView!.lensMm }, isTransparent: args.transparent === true || args.transparent === 'true' },
       );
       const png = encodePng(image.width, image.height, image.rgba);
       const name = (focus ? `${viewName}.${args.focus}` : viewName).replace(/[^a-z0-9.-]+/gi, '-');
@@ -290,7 +291,7 @@ const COMMANDS: Record<string, Command> = {
   camera: {
     summary: 'Set the scene camera (what "render" and the app open with); --name also keeps it as a named view. Edits the scene file.',
     positional: ['scene'],
-    options: { position: 'string', look_at: 'string', lens: 'number', fisheye: 'boolean', name: 'string', out: 'string' },
+    options: { position: 'string', look_at: 'string', lens: 'number', fisheye: 'boolean', fisheye_angle: 'number', name: 'string', out: 'string' },
     run: (args) => {
       const scene = readScene(args);
       const point = (value: unknown, label: string) => {
@@ -302,13 +303,14 @@ const COMMANDS: Record<string, Command> = {
       if (!position) throw new Error('This scene has no camera yet; give --position x,y,z');
       const middle = scene.characters.length === 0 ? 0 : scene.characters.reduce((sum, entry) => sum + (entry.pose.position?.[0] ?? 0), 0) / scene.characters.length;
       const target = args.look_at === undefined ? (scene.camera?.target ?? [middle, 1, 0]) : point(args.look_at, 'look_at');
-      const fisheye = args.fisheye === undefined ? scene.camera?.fisheye : args.fisheye === true || args.fisheye === 'true';
-      const view = normalizeView({ position, target, lensMm: args.lens === undefined ? scene.camera?.lensMm : Number(args.lens), fisheye, name: typeof args.name === 'string' ? args.name : undefined });
+      const fisheye = args.fisheye_angle !== undefined || (args.fisheye === undefined ? scene.camera?.fisheye : args.fisheye === true || args.fisheye === 'true');
+      const fisheyeDegrees = args.fisheye_angle === undefined ? scene.camera?.fisheyeDegrees : Number(args.fisheye_angle);
+      const view = normalizeView({ position, target, lensMm: args.lens === undefined ? scene.camera?.lensMm : Number(args.lens), fisheye, fisheyeDegrees, name: typeof args.name === 'string' ? args.name : undefined });
       if (!view) throw new Error('The camera position and the point it looks at must be apart');
       const { name, ...camera } = view;
       scene.camera = camera;
       if (name) scene.views = [...(scene.views ?? []).filter((entry) => entry.name !== name), view];
-      return { text: `Camera at ${camera.position.join(', ')} looking at ${camera.target.join(', ')}, ${camera.fisheye ? 'fisheye' : `${Math.round(camera.lensMm)} mm`}${name ? `, kept as "${name}"` : ''}. Wrote ${writeScene(scene, args)}` };
+      return { text: `Camera at ${camera.position.join(', ')} looking at ${camera.target.join(', ')}, ${camera.fisheye ? `${camera.fisheyeDegrees ?? DEFAULT_FISHEYE_DEGREES}° fisheye` : `${Math.round(camera.lensMm)} mm`}${name ? `, kept as "${name}"` : ''}. Wrote ${writeScene(scene, args)}` };
     },
   },
 

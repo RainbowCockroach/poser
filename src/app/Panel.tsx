@@ -22,7 +22,7 @@ import { motionWords, partName } from './labels';
 import { Outliner, type ObjectRef } from './Outliner';
 import { Icon, type IconName } from './Icon';
 import { THUMBNAIL_PIXELS, Tile, type ThumbnailRequest } from './Thumbnail';
-import { LENS_PRESETS, MAX_LENS_MM, MIN_LENS_MM, type CameraView } from '../core/camera';
+import { LENS_PRESETS, MAX_FISHEYE_DEGREES, MAX_LENS_MM, MIN_FISHEYE_DEGREES, MIN_LENS_MM, type CameraView } from '../core/camera';
 import { partForControl, defaultScene, fileFromScene, newLightId, newPropId, sceneFromFile, type ExportRequest, type LightEntry, type SceneCharacter, type SceneFile, type SceneState } from './App';
 // #endregion
 
@@ -145,6 +145,8 @@ interface PanelProps {
   onShowLight: (id: string) => void;
   isFisheye: boolean;
   onToggleFisheye: () => void;
+  fisheyeDegrees: number;
+  onChangeFisheyeDegrees: (degrees: number) => void;
   onToggleHidden: (object: ObjectRef) => void;
   onFocusObject: (object: ObjectRef) => void;
 }
@@ -940,7 +942,7 @@ function PropCard({ prop, onChangeProps, onToggleLock, onRemoveObject }: PanelPr
   );
 }
 
-function CameraEditor({ views, lensMm, onChangeLens, getCameraView, onGoToView, onChangeViews, onLookFrom, onFrameAll, isFrontView, onToggleFrontView, selected, lights, background, isFisheye, onToggleFisheye }: PanelProps) {
+function CameraEditor({ views, lensMm, onChangeLens, getCameraView, onGoToView, onChangeViews, onLookFrom, onFrameAll, isFrontView, onToggleFrontView, selected, lights, background, isFisheye, onToggleFisheye, fisheyeDegrees, onChangeFisheyeDegrees }: PanelProps) {
   return (
     <>
       <p className="hint">{selected ? `Look at ${selected.profile.name} from:` : 'Look from:'}</p>
@@ -965,22 +967,28 @@ function CameraEditor({ views, lensMm, onChangeLens, getCameraView, onGoToView, 
           Fisheye {isFisheye ? 'on' : 'off'}
         </button>
       </div>
-      {isFisheye && <p className="hint">The fisheye replaces the lens. Move the camera close for the strongest bend; turn it off to pick a lens again.</p>}
-      <fieldset className="plain-fieldset" disabled={isFisheye}>
-      <p className="hint">Lens in mm. Wide lenses stretch depth (a hand toward the camera looks huge); long ones flatten it. The characters keep their size on screen.</p>
-      <div className="tiles">
-        {LENS_PRESETS.map((preset) => (
-          <Tile
-            key={preset.lensMm}
-            label={preset.label}
-            isActive={Math.round(lensMm) === preset.lensMm}
-            request={selected ? { ...scenePicture(selected, lights, background), lensMm: preset.lensMm, view: 'front', focus: 'portrait' } : null}
-            onClick={() => onChangeLens(preset.lensMm)}
-          />
-        ))}
-      </div>
-      <Slider label="Lens" unit=" mm" min={MIN_LENS_MM} max={MAX_LENS_MM} step={1} value={Math.round(lensMm)} onChange={onChangeLens} />
-      </fieldset>
+      {isFisheye ? (
+        <>
+          <p className="hint">The fisheye replaces the lens. A wider angle bends more, and so does moving the camera close; turn it off to pick a lens again.</p>
+          <Slider label="Fisheye angle" unit="°" min={MIN_FISHEYE_DEGREES} max={MAX_FISHEYE_DEGREES} step={1} value={Math.round(fisheyeDegrees)} onChange={onChangeFisheyeDegrees} />
+        </>
+      ) : (
+        <>
+          <p className="hint">Lens in mm. Wide lenses stretch depth (a hand toward the camera looks huge); long ones flatten it. The characters keep their size on screen.</p>
+          <div className="tiles">
+            {LENS_PRESETS.map((preset) => (
+              <Tile
+                key={preset.lensMm}
+                label={preset.label}
+                isActive={Math.round(lensMm) === preset.lensMm}
+                request={selected ? { ...scenePicture(selected, lights, background), lensMm: preset.lensMm, view: 'front', focus: 'portrait' } : null}
+                onClick={() => onChangeLens(preset.lensMm)}
+              />
+            ))}
+          </div>
+          <Slider label="Lens" unit=" mm" min={MIN_LENS_MM} max={MAX_LENS_MM} step={1} value={Math.round(lensMm)} onChange={onChangeLens} />
+        </>
+      )}
       <div className="row">
         <button
           onClick={() => {

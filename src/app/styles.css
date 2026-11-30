@@ -1130,15 +1130,3 @@ select,
 }
 /* #endregion */
 
-/* #region Camera card */
-.plain-fieldset {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: none;
-}
-
-.plain-fieldset:disabled {
-  opacity: 0.45;
-}
-/* #endregion */

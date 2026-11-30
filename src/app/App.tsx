@@ -35,7 +35,7 @@ import { holdHands } from '../core/holding';
 import { Handles } from './Handles';
 import { PropMeshes, type PropEntry } from './Props';
 import { normalizeProp, propBoxes, type SceneProp } from '../core/props';
-import { DEFAULT_LENS_MM, distanceForLens, fieldOfViewDegrees, fisheyeEquivalentLensMm, normalizeView, type CameraView } from '../core/camera';
+import { clampFisheyeDegrees, DEFAULT_FISHEYE_DEGREES, DEFAULT_LENS_MM, distanceForLens, fieldOfViewDegrees, fisheyeEquivalentLensMm, normalizeView, type CameraView } from '../core/camera';
 import type { Vec3 } from '../core/rig';
 // #endregion
 
@@ -163,6 +163,7 @@ export function App() {
   const [sceneVersion, setSceneVersion] = useState(0);
   const [lensMm, setLensMm] = useState(restored.camera?.lensMm ?? DEFAULT_LENS_MM);
   const [isFisheye, setIsFisheye] = useState(restored.camera?.fisheye === true);
+  const [fisheyeDegrees, setFisheyeDegrees] = useState(clampFisheyeDegrees(restored.camera?.fisheyeDegrees));
   const [cameraJump, setCameraJump] = useState<CameraView | null>(restored.camera ?? null);
   // The 3D camera as the user left it, kept up to date by the stage without re-rendering, for saving and "Save this view".
   const cameraView = useRef<CameraView | null>(restored.camera ?? null);
@@ -202,6 +203,7 @@ export function App() {
     setIsFrontView(false);
     setLensMm(view.lensMm);
     setIsFisheye(view.fisheye === true);
+    setFisheyeDegrees(clampFisheyeDegrees(view.fisheyeDegrees));
     setCameraJump(view);
   };
 
@@ -224,11 +226,11 @@ export function App() {
     const isWide = stageWidth > WIDE_STAGE_PIXELS && !isCleanView;
     const freeWidth = isWide ? stageWidth - RAIL_SPACE_PIXELS - (isCardFolded ? 0 : CARD_SPACE_PIXELS) : stageWidth;
     // A fisheye frames like the normal lens that shows the middle at the same size.
-    const framingLensMm = isFisheye ? fisheyeEquivalentLensMm(fisheyeView.halfDiagonal) : lensMm;
+    const framingLensMm = isFisheye ? fisheyeEquivalentLensMm(fisheyeView.halfDiagonal, fisheyeDegrees) : lensMm;
     const halfVertical = (fieldOfViewDegrees(framingLensMm) * Math.PI) / 360;
     const halfHorizontal = Math.atan(Math.tan(halfVertical) * (freeWidth / Math.max(1, stageHeight)));
     const distance = radius / Math.sin(Math.min(halfVertical, halfHorizontal));
-    goToView({ position: center.clone().addScaledVector(direction, distance).toArray(), target: center.toArray(), lensMm, fisheye: isFisheye || undefined });
+    goToView({ position: center.clone().addScaledVector(direction, distance).toArray(), target: center.toArray(), lensMm, ...(isFisheye && { fisheye: true, fisheyeDegrees }) });
   };
 
   const bonePoints = (character: SceneCharacter, isWanted: (bone: string) => boolean = () => true) => {
@@ -647,6 +649,7 @@ export function App() {
             sceneVersion={sceneVersion}
             lensMm={lensMm}
             isFisheye={isFisheye}
+            fisheyeDegrees={fisheyeDegrees}
             cameraJump={cameraJump}
             onCameraJumped={() => setCameraJump(null)}
             onCameraChange={(view) => {
@@ -781,6 +784,11 @@ export function App() {
           setIsFrontView(false);
           setIsFisheye(!isFisheye);
         }}
+        fisheyeDegrees={fisheyeDegrees}
+        onChangeFisheyeDegrees={(degrees) => {
+          setIsFrontView(false);
+          setFisheyeDegrees(degrees);
+        }}
         onChangeLens={(next) => {
           setIsFrontView(false);
           setLensMm(next);
@@ -856,6 +864,7 @@ interface StageProps {
   sceneVersion: number;
   lensMm: number;
   isFisheye: boolean;
+  fisheyeDegrees: number;
   cameraJump: CameraView | null;
   onCameraJumped: () => void;
   onCameraChange: (view: CameraView) => void;
@@ -901,11 +910,12 @@ function Stage(props: StageProps) {
   };
   const lastLensMm = useRef(props.lensMm);
   const wasFisheye = useRef(props.isFisheye);
+  const lastFisheyeDegrees = useRef(props.fisheyeDegrees);
 
   // Mannequin and light targets move their three.js objects directly, which "demand" drawing doesn't notice.
   useEffect(() => invalidate());
 
-  updateFisheyeView(props.isFisheye && !isFrontView, viewportWidth / Math.max(1, viewportHeight), -(coveredRight - coveredLeft) / Math.max(1, viewportWidth));
+  updateFisheyeView(props.isFisheye && !isFrontView, props.fisheyeDegrees, viewportWidth / Math.max(1, viewportHeight), -(coveredRight - coveredLeft) / Math.max(1, viewportWidth));
   // The wide picture is drawn into its own image, then bent onto the screen by the shader. While things move it is
   // drawn at screen size (as cheap as without the fisheye); once they settle, one sharper frame replaces it.
   // Each size has its own image so switching between them doesn't reallocate graphics memory.
@@ -947,6 +957,7 @@ function Stage(props: StageProps) {
     uniforms.centerX.value = fisheyeView.centerX;
     uniforms.halfDiagonal.value = fisheyeView.halfDiagonal;
     uniforms.sourceHalfTangent.value = fisheyeView.sourceHalfTangent;
+    uniforms.maxAngle.value = (fisheyeView.fisheyeDegrees * Math.PI) / 360;
     // Color.set() turns a hex color into linear light; the shader mixes in screen colors.
     uniforms.background.value.set(background).convertLinearToSRGB();
     uniforms.isTransparent.value = isTransparent;
@@ -982,13 +993,26 @@ function Stage(props: StageProps) {
     wasFisheye.current = props.isFisheye;
     const live = liveCamera();
     if (wasOn === props.isFisheye || props.cameraJump || !live) return;
-    const fisheyeLensMm = fisheyeEquivalentLensMm(fisheyeView.halfDiagonal);
+    const fisheyeLensMm = fisheyeEquivalentLensMm(fisheyeView.halfDiagonal, props.fisheyeDegrees);
     const offset = live.camera.position.clone().sub(live.controls.target);
     const distance = props.isFisheye ? distanceForLens(offset.length(), props.lensMm, fisheyeLensMm) : distanceForLens(offset.length(), fisheyeLensMm, props.lensMm);
     live.camera.position.copy(live.controls.target).addScaledVector(offset.normalize(), distance);
     live.controls.update();
     reportCamera();
   }, [props.isFisheye]);
+
+  // A new fisheye angle moves the camera the same way, so the middle of the picture keeps its size.
+  useEffect(() => {
+    const previous = lastFisheyeDegrees.current;
+    lastFisheyeDegrees.current = props.fisheyeDegrees;
+    const live = liveCamera();
+    if (previous === props.fisheyeDegrees || !props.isFisheye || props.cameraJump || !live) return;
+    const offset = live.camera.position.clone().sub(live.controls.target);
+    const distance = distanceForLens(offset.length(), fisheyeEquivalentLensMm(fisheyeView.halfDiagonal, previous), fisheyeEquivalentLensMm(fisheyeView.halfDiagonal, props.fisheyeDegrees));
+    live.camera.position.copy(live.controls.target).addScaledVector(offset.normalize(), distance);
+    live.controls.update();
+    reportCamera();
+  }, [props.fisheyeDegrees]);
 
   // The picture slides sideways so the middle of the view is the middle of the stage the rail and card leave free.
   useEffect(() => {
@@ -1005,7 +1029,7 @@ function Stage(props: StageProps) {
     const live = liveCamera();
     if (isFrontView || !live) return;
     const round = (vector: Vector3) => vector.toArray().map((value) => Math.round(value * 1000) / 1000) as Vec3;
-    props.onCameraChange({ position: round(live.camera.position), target: round(live.controls.target), lensMm: props.lensMm, ...(props.isFisheye && { fisheye: true }) });
+    props.onCameraChange({ position: round(live.camera.position), target: round(live.controls.target), lensMm: props.lensMm, ...(props.isFisheye && { fisheye: true }), ...(props.isFisheye && props.fisheyeDegrees !== DEFAULT_FISHEYE_DEGREES && { fisheyeDegrees: props.fisheyeDegrees }) });
   };
 
   // A new lens moves the camera closer or further along its line of sight, so the characters keep their size and only the perspective changes.
