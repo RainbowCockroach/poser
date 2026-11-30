@@ -15,7 +15,8 @@ npm run poser -- help   # CLI for agents: render, touch, check, pose (see AGENTS
 - Characters: `characters/*.oc.json` load at startup. Share them, or open one with "Import".
 - Scenes: the scene and the camera are kept in the browser as you work, so a reload or a later visit opens where
   you left off; "Reset" starts over (undo brings the old one back). Export > File writes one file with the scene,
-  My poses and My characters; "Import" brings them all back, here or in another browser.
+  My poses and My characters; "Import" brings them all back, here or in another browser. It replaces the scene
+  (undo brings yours back) but never a kept pose or character: one with a taken name is added as "Name (2)".
 - My characters: "Save to My characters" (Body) keeps a character in the browser; add it again from "Add".
 - Export > Link: one link opens the whole scene (or one character, from Body) on a friend's phone or computer.
   Everything is inside the link after `#`, so nothing is uploaded.

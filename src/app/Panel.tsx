@@ -233,16 +233,20 @@ export function Panel(props: PanelProps) {
       setMessage(`Opened scene with ${opened.scene.characters.length} characters`);
       return;
     }
-    // A backup adds its poses and characters to this browser's lists (the backup's copy wins on the same name) and opens its scene.
+    // A backup adds its poses and characters to this browser's lists and opens its scene. Nothing already kept is replaced.
     if (data.format === 'poser.backup/1') {
       const backup = data as BackupFile;
       const poses = Array.isArray(backup.poses) ? backup.poses.filter((pose) => pose?.format === 'poser.pose/1') : [];
       const profiles = Array.isArray(backup.characters) ? backup.characters.filter((profile) => typeof profile === 'object' && profile).map(normalizeProfile) : [];
       const opened = sceneFromFile(backup.scene);
-      saveMyPoses([...myPoses.filter((entry) => !poses.some((pose) => pose.name === entry.name)), ...poses]);
-      saveMyCharacters([...myCharacters.filter((entry) => !profiles.some((profile) => profile.name === entry.name)), ...profiles]);
+      const posesAfter = keepBoth(myPoses, poses);
+      const charactersAfter = keepBoth(myCharacters, profiles);
+      saveMyPoses(posesAfter);
+      saveMyCharacters(charactersAfter);
       props.onReplaceScene(opened.scene, opened.camera);
-      setMessage(`Restored the scene, ${poses.length === 1 ? '1 pose' : `${poses.length} poses`} and ${profiles.length === 1 ? '1 character' : `${profiles.length} characters`}`);
+      const addedPoses = posesAfter.length - myPoses.length;
+      const addedCharacters = charactersAfter.length - myCharacters.length;
+      setMessage(`Imported the scene, ${addedPoses === 1 ? '1 new pose' : `${addedPoses} new poses`} and ${addedCharacters === 1 ? '1 new character' : `${addedCharacters} new characters`}`);
       return;
     }
     if (data.format === 'poser.character/1') {
@@ -251,8 +255,9 @@ export function Panel(props: PanelProps) {
       return;
     }
     if (data.format === 'poser.pose/1') {
-      const pose = data as PoseFile;
-      saveMyPoses([...myPoses.filter((entry) => entry.name !== pose.name), pose]);
+      const posesAfter = keepBoth(myPoses, [data as PoseFile]);
+      saveMyPoses(posesAfter);
+      const pose = posesAfter.length > myPoses.length ? posesAfter[posesAfter.length - 1] : (data as PoseFile);
       if (!selected) {
         setMessage(`Added pose ${pose.name} to My poses`);
         return;
@@ -1138,6 +1143,20 @@ function ImageExport({ onExport }: { onExport: (request: ExportRequest) => void 
 // #endregion
 
 // #region Helpers
+// Imported items join the list without replacing any: a taken name gets " (2)", " (3)"…, and an exact copy of one already kept is skipped.
+function keepBoth<Item extends { name: string }>(kept: Item[], incoming: Item[]): Item[] {
+  const result = [...kept];
+  const withoutName = ({ name: _name, ...rest }: Item) => JSON.stringify(rest);
+  for (const item of incoming) {
+    const isCopy = result.some((entry) => (entry.name === item.name || entry.name.startsWith(`${item.name} (`)) && withoutName(entry) === withoutName(item));
+    if (isCopy) continue;
+    let name = item.name;
+    for (let number = 2; result.some((entry) => entry.name === name); number++) name = `${item.name} (${number})`;
+    result.push({ ...item, name });
+  }
+  return result;
+}
+
 function posePicture(profile: CharacterProfile, joints: Pose['joints']): ThumbnailRequest {
   return { profile, pose: { joints }, lights: DEFAULT_LIGHTS, background: THUMBNAIL_BACKGROUND, view: 'three-quarter', size: THUMBNAIL_PIXELS };
 }
