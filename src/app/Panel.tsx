@@ -345,7 +345,7 @@ export function Panel(props: PanelProps) {
 
   const startNewScene = () => {
     props.onReplaceScene(defaultScene());
-    setMessage('New scene. Undo brings the old one back.');
+    setMessage('Scene reset. Undo brings the old one back.');
   };
 
   const isCharacterMode = mode === 'pose' || mode === 'library' || mode === 'body';
@@ -403,7 +403,7 @@ export function Panel(props: PanelProps) {
                 <div className="menu-backdrop" onClick={() => setIsMenuOpen(false)} />
                 <div className="menu-list" onClick={() => setIsMenuOpen(false)}>
                   <button onClick={startNewScene} title="Start over with the sample characters (undo brings this scene back)">
-                    New scene
+                    Reset
                   </button>
                   <label className="button" title="A scene, character, pose or backup file">
                     Open file…

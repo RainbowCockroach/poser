@@ -4,7 +4,7 @@
  * camera views, plus undo history. The camera itself (position, lens) belongs to the stage and is read when saving.
  * Scenes and characters are saved as JSON files ("poser.scene/1", "poser.character/1") to share.
  * The scene and the camera are also kept in this browser (localStorage) a moment after every change, so a reload or
- * a return visit opens where the user left off; "New scene" in the file menu starts over (undo brings it back).
+ * a return visit opens where the user left off; "Reset" in the file menu starts over (undo brings it back).
  * "Save PNG" re-renders the current view without the editing helpers (grid, ruler, light markers).
  * Run: npm run dev
  */
@@ -1143,7 +1143,7 @@ export function partForControl(controlName: string): string {
   return /^(head|chest|belly|hips)$/.test(part) ? part : `${part}${side}`;
 }
 
-// The sample characters side by side under the default lights: the first visit, and "New scene".
+// The sample characters side by side under the default lights: the first visit, and "Reset".
 export function defaultScene(): SceneState {
   return {
     characters: [...SAMPLE_PROFILES]
