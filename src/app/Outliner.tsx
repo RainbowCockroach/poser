@@ -1,7 +1,8 @@
 /*
  * The objects list, like the layers panel of a drawing app: the scene and the camera, then every character, prop and
  * light, each with an eye (hide), a lock and a bin (remove; undo brings it back). Picking a row selects that object
- * and the card shows what it can do. "Add" adds any kind of object; double-clicking a row frames it on the stage.
+ * and the card shows what it can do. "Add" adds any kind of object, and the characters saved in My characters (the
+ * cross forgets one); double-clicking a row frames it on the stage.
  * A column on the left on wide screens; on phones a sheet over the stage that opens from the top bar or the card's
  * title and closes once a row is picked.
  */
@@ -11,6 +12,7 @@ import { useState } from 'react';
 import { Icon } from './Icon';
 import { PROP_KINDS, type PropKind } from '../core/props';
 import type { LightKind } from '../core/lights';
+import { DEFAULT_PROFILE, type CharacterProfile } from '../core/rig';
 import type { LightEntry, SceneCharacter } from './App';
 import type { PropEntry } from './Props';
 // #endregion
@@ -39,12 +41,14 @@ interface OutlinerProps {
   onFocus: (object: ObjectRef) => void;
   isOpen: boolean;
   onClose: () => void;
-  onAddCharacter: () => void;
+  myCharacters: CharacterProfile[];
+  onAddCharacter: (profile: CharacterProfile) => void;
+  onForgetCharacter: (name: string) => void;
   onAddProp: (kind: PropKind) => void;
   onAddLight: (kind: LightKind) => void;
 }
 
-export function Outliner({ characters, sceneProps, lights, selected, onSelect, onToggleLock, onToggleHidden, onRemove, onFocus, isOpen, onClose, onAddCharacter, onAddProp, onAddLight }: OutlinerProps) {
+export function Outliner({ characters, sceneProps, lights, selected, onSelect, onToggleLock, onToggleHidden, onRemove, onFocus, isOpen, onClose, myCharacters, onAddCharacter, onForgetCharacter, onAddProp, onAddLight }: OutlinerProps) {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const isSelected = (object: ObjectRef) => object.kind === selected.kind && (object.id === selected.id || object.kind === 'scene' || object.kind === 'camera');
 
@@ -112,7 +116,18 @@ export function Outliner({ characters, sceneProps, lights, selected, onSelect, o
               <>
                 <div className="menu-backdrop" onClick={() => setIsAddOpen(false)} />
                 <div className="menu-list add-menu" onClick={() => setIsAddOpen(false)}>
-                  <button onClick={onAddCharacter}>Mannequin</button>
+                  <button onClick={() => onAddCharacter(DEFAULT_PROFILE)}>Mannequin</button>
+                  {myCharacters.map((profile) => (
+                    <span key={profile.name} className="add-saved">
+                      <button onClick={() => onAddCharacter(profile)}>
+                        <span className="outliner-swatch" style={{ background: profile.color }} />
+                        {profile.name}
+                      </button>
+                      <button className="outliner-tool" onClick={() => onForgetCharacter(profile.name)} aria-label={`Forget ${profile.name}`} title={`Remove ${profile.name} from My characters`}>
+                        <Icon name="close" />
+                      </button>
+                    </span>
+                  ))}
                   <hr />
                   {(Object.keys(PROP_KINDS) as PropKind[]).map((kind) => (
                     <button key={kind} onClick={() => onAddProp(kind)}>

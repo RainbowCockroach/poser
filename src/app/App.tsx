@@ -3,6 +3,8 @@
  * Scene state lives here: the characters (each a profile and a pose), the props, the lights, the background, saved
  * camera views, plus undo history. The camera itself (position, lens) belongs to the stage and is read when saving.
  * Scenes and characters are saved as JSON files ("poser.scene/1", "poser.character/1") to share.
+ * The scene and the camera are also kept in this browser (localStorage) a moment after every change, so a reload or
+ * a return visit opens where the user left off; "New scene" in the file menu starts over (undo brings it back).
  * "Save PNG" re-renders the current view without the editing helpers (grid, ruler, light markers).
  * Run: npm run dev
  */
@@ -26,13 +28,13 @@ import { CONTROL_FOR_BONE, CONTROLS, copyLimbToOtherSide, forwardKinematics, mir
 import { dropToFloor, type Pin } from '../core/reach';
 import { BODY_PARTS, findOverlaps, separate, touch, type TouchSide } from '../core/body';
 import type { Object3D, Vector3 as ThreeVector3 } from 'three';
-import { DEFAULT_LIGHTS, type SceneLight } from '../core/lights';
+import { DEFAULT_LIGHTS, normalizeLight, type SceneLight } from '../core/lights';
 import { partOfBone, pinOfBone, useDragPosing, type TouchTarget } from './useDragPosing';
 import { holdHands } from '../core/holding';
 import { Handles } from './Handles';
 import { PropMeshes, type PropEntry } from './Props';
-import { propBoxes, type SceneProp } from '../core/props';
-import { DEFAULT_LENS_MM, distanceForLens, fieldOfViewDegrees, fisheyeEquivalentLensMm, type CameraView } from '../core/camera';
+import { normalizeProp, propBoxes, type SceneProp } from '../core/props';
+import { DEFAULT_LENS_MM, distanceForLens, fieldOfViewDegrees, fisheyeEquivalentLensMm, normalizeView, type CameraView } from '../core/camera';
 import type { Vec3 } from '../core/rig';
 // #endregion
 
@@ -96,6 +98,9 @@ const MIN_FRAME_RADIUS = 0.12;
 const FRAME_MARGIN = 0.08;
 const THREE_QUARTER_DEGREES = 35;
 const PENCIL_ONLY_STORAGE_KEY = 'poser.pencilOnly';
+// The scene as a "poser.scene/1" file, written this long after the last change (a slider drag writes once).
+const SCENE_STORAGE_KEY = 'poser.scene';
+const AUTOSAVE_MILLISECONDS = 500;
 // The click a lifted finger makes arrives within this long after it lifts.
 const MENU_SETTLE_MILLISECONDS = 350;
 // The fisheye draws a cheap frame while the camera or a drag moves, and a sharp one this long after it stops.
@@ -120,23 +125,17 @@ export const SHADOW_TYPE = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|A
 
 // #region Main flow
 export function App() {
-  const [scene, setScene] = useState(() => ({
-    present: {
-      characters: [...SAMPLE_PROFILES]
-        .sort((a, b) => b.heightCm - a.heightCm)
-        .map((profile, index, all): SceneCharacter => ({
-          id: newCharacterId(),
-          profile: normalizeProfile(profile),
-          pose: { position: [(index - (all.length - 1) / 2) * CHARACTER_SPACING, 0, 0] },
-        })),
-      sceneProps: [],
-      lights: DEFAULT_LIGHTS.map((light) => ({ ...light, id: newLightId() })),
-      background: DEFAULT_BACKGROUND,
-      views: [],
-    } as SceneState,
-    past: [] as SceneState[],
-    future: [] as SceneState[],
-  }));
+  // The scene this browser kept from the last visit; a broken or missing one starts with the sample characters.
+  const [restored] = useState(() => {
+    try {
+      const stored = localStorage.getItem(SCENE_STORAGE_KEY);
+      if (stored) return sceneFromFile(JSON.parse(stored));
+    } catch (error) {
+      console.warn('Could not restore the saved scene, starting fresh:', error);
+    }
+    return { scene: defaultScene(), camera: undefined };
+  });
+  const [scene, setScene] = useState(() => ({ present: restored.scene, past: [] as SceneState[], future: [] as SceneState[] }));
   const { characters, sceneProps, lights, background, views } = scene.present;
   const lastChange = useRef({ key: '', time: 0 });
   const [selectedId, setSelectedId] = useState<string | null>(() => characters[0]?.id ?? null);
@@ -161,11 +160,42 @@ export function App() {
   const isMenuWaitingForRelease = useRef(false);
   const [exportRequest, setExportRequest] = useState<ExportRequest | null>(null);
   const [sceneVersion, setSceneVersion] = useState(0);
-  const [lensMm, setLensMm] = useState(DEFAULT_LENS_MM);
-  const [isFisheye, setIsFisheye] = useState(false);
-  const [cameraJump, setCameraJump] = useState<CameraView | null>(null);
+  const [lensMm, setLensMm] = useState(restored.camera?.lensMm ?? DEFAULT_LENS_MM);
+  const [isFisheye, setIsFisheye] = useState(restored.camera?.fisheye === true);
+  const [cameraJump, setCameraJump] = useState<CameraView | null>(restored.camera ?? null);
   // The 3D camera as the user left it, kept up to date by the stage without re-rendering, for saving and "Save this view".
-  const cameraView = useRef<CameraView | null>(null);
+  const cameraView = useRef<CameraView | null>(restored.camera ?? null);
+  const autosaveTimer = useRef(0);
+  const hasWarnedAboutStorage = useRef(false);
+  const latestScene = useRef(scene.present);
+  latestScene.current = scene.present;
+
+  const saveToBrowser = () => {
+    clearTimeout(autosaveTimer.current);
+    try {
+      localStorage.setItem(SCENE_STORAGE_KEY, JSON.stringify(fileFromScene(latestScene.current, cameraView.current)));
+    } catch (error) {
+      console.warn('Could not keep the scene in this browser:', error);
+      if (hasWarnedAboutStorage.current) return;
+      hasWarnedAboutStorage.current = true;
+      setTouchMessage('This browser would not keep the scene (private window or full storage); use "Save scene" to keep it.');
+    }
+  };
+  const saveToBrowserSoon = () => {
+    clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = window.setTimeout(saveToBrowser, AUTOSAVE_MILLISECONDS);
+  };
+  useEffect(saveToBrowserSoon, [scene.present]);
+  // Closing the tab or switching away on a phone may not leave time for the timer.
+  useEffect(() => {
+    const saveNow = () => document.visibilityState === 'hidden' && saveToBrowser();
+    document.addEventListener('visibilitychange', saveNow);
+    window.addEventListener('pagehide', saveToBrowser);
+    return () => {
+      document.removeEventListener('visibilitychange', saveNow);
+      window.removeEventListener('pagehide', saveToBrowser);
+    };
+  }, []);
 
   const goToView = (view: CameraView) => {
     setIsFrontView(false);
@@ -604,7 +634,10 @@ export function App() {
             isFisheye={isFisheye}
             cameraJump={cameraJump}
             onCameraJumped={() => setCameraJump(null)}
-            onCameraChange={(view) => (cameraView.current = view)}
+            onCameraChange={(view) => {
+              cameraView.current = view;
+              saveToBrowserSoon();
+            }}
             onExported={() => setExportRequest(null)}
             onSelect={(id, control) => {
               setSelectedId(id);
@@ -757,6 +790,7 @@ export function App() {
           changeScene(() => next, 'replace');
           setSceneVersion((version) => version + 1);
           if (camera) goToView(camera);
+          else setIsFrontView(false);
           setSelectedId(next.characters[0]?.id ?? null);
           setSelectedControl(null);
           setSelectedLightId(null);
@@ -1107,6 +1141,51 @@ export function partForControl(controlName: string): string {
   const side = controlName.match(/_(l|r)$/)?.[0] ?? '';
   const part = PART_FOR_CONTROL[controlName.replace(/_(l|r)$/, '')] ?? 'hand';
   return /^(head|chest|belly|hips)$/.test(part) ? part : `${part}${side}`;
+}
+
+// The sample characters side by side under the default lights: the first visit, and "New scene".
+export function defaultScene(): SceneState {
+  return {
+    characters: [...SAMPLE_PROFILES]
+      .sort((a, b) => b.heightCm - a.heightCm)
+      .map((profile, index, all): SceneCharacter => ({
+        id: newCharacterId(),
+        profile: normalizeProfile(profile),
+        pose: { position: [(index - (all.length - 1) / 2) * CHARACTER_SPACING, 0, 0] },
+      })),
+    sceneProps: [],
+    lights: DEFAULT_LIGHTS.map((light) => ({ ...light, id: newLightId() })),
+    background: DEFAULT_BACKGROUND,
+    views: [],
+  };
+}
+
+// Opened files, share links, backups and the scene kept in the browser all come in through here. Throws on a file that isn't a scene.
+export function sceneFromFile(file: SceneFile): { scene: SceneState; camera?: CameraView } {
+  if (file?.format !== 'poser.scene/1' || !Array.isArray(file.characters)) throw new Error('not a Poser scene');
+  const camera = typeof file.camera === 'object' && file.camera ? (normalizeView(file.camera) ?? undefined) : undefined;
+  const scene: SceneState = {
+    characters: file.characters.map((entry) => ({ id: newCharacterId(), profile: normalizeProfile(entry.profile), pose: entry.pose ?? {}, isLocked: entry.locked === true, isHidden: entry.hidden === true })),
+    sceneProps: (Array.isArray(file.props) ? file.props.filter((prop) => typeof prop === 'object' && prop) : []).map((prop) => ({ ...normalizeProp(prop), id: newPropId(), isLocked: prop.locked === true, isHidden: prop.hidden === true })),
+    // Scenes saved before lights existed get the default lights.
+    lights: (Array.isArray(file.lights) ? file.lights.filter((light) => typeof light === 'object' && light) : DEFAULT_LIGHTS).map((light) => ({ ...normalizeLight(light), id: newLightId(), isLocked: 'locked' in light && light.locked === true, isHidden: 'hidden' in light && light.hidden === true })),
+    background: /^#[0-9a-f]{6}$/i.test(file.background ?? '') ? file.background! : DEFAULT_BACKGROUND,
+    views: (Array.isArray(file.views) ? file.views : []).flatMap((view) => (typeof view === 'object' && view ? (normalizeView(view) ?? []) : [])),
+  };
+  return { scene, camera };
+}
+
+// Reference images are this visit's local pictures, so they are never part of the file.
+export function fileFromScene(scene: SceneState, camera: CameraView | null): SceneFile {
+  return {
+    format: 'poser.scene/1',
+    characters: scene.characters.map(({ profile, pose, isLocked, isHidden }) => ({ profile, pose, ...(isLocked && { locked: true }), ...(isHidden && { hidden: true }) })),
+    ...(scene.sceneProps.length > 0 && { props: scene.sceneProps.map(({ id: _id, isLocked, isHidden, ...prop }) => ({ ...prop, ...(isLocked && { locked: true }), ...(isHidden && { hidden: true }) })) }),
+    lights: scene.lights.map(({ id: _id, isLocked, isHidden, ...light }) => ({ ...light, ...(isLocked && { locked: true }), ...(isHidden && { hidden: true }) })),
+    background: scene.background,
+    ...(camera && { camera }),
+    ...(scene.views.length > 0 && { views: scene.views }),
+  };
 }
 
 // crypto.randomUUID only exists on https/localhost; a phone opening the dev server over Wi-Fi uses plain http.

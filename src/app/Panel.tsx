@@ -4,7 +4,8 @@
  * Pose mode shows only the selected body part; with none selected it shows whole-pose actions. Exact numbers,
  * the body part list and placing by numbers sit behind "More".
  * Joint sliders only allow the range a real body can do (limits live in core/pose.ts); labels are in labels.ts.
- * "My poses" are kept in this browser (localStorage); download a pose to share it.
+ * "My poses" and "My characters" are kept in this browser (localStorage); download one to share it. "Back up
+ * everything" puts the scene and both lists in one "poser.backup/1" file, and opening that file brings them all back.
  */
 
 // #region Setup
@@ -14,15 +15,15 @@ import { dropToFloor, type Pin } from '../core/reach';
 import { MAX_SHARE_LINK_LENGTH, packForLink, readShareHash, shareLink, unpackFromLink, type SharedKind } from '../core/share';
 import { applyHandShape, HAND_SHAPES, type HandSide } from '../core/hands';
 import { buildRig, DEFAULT_PROFILE, normalizeProfile, type CharacterProfile } from '../core/rig';
-import { DEFAULT_LIGHTS, LIGHT_PRESETS, MAX_INTENSITY, newLight, normalizeLight, placementOf, positionFromPlacement, type LightKind, type LightPlacement, type SceneLight } from '../core/lights';
-import { newProp, normalizeProp, PROP_KINDS, propBoxes, MAX_PROP_SIZE, MIN_PROP_SIZE, type PropKind } from '../core/props';
+import { DEFAULT_LIGHTS, LIGHT_PRESETS, MAX_INTENSITY, newLight, placementOf, positionFromPlacement, type LightKind, type LightPlacement, type SceneLight } from '../core/lights';
+import { newProp, PROP_KINDS, propBoxes, MAX_PROP_SIZE, MIN_PROP_SIZE, type PropKind } from '../core/props';
 import type { PropEntry } from './Props';
 import { motionWords, partName } from './labels';
 import { Outliner, type ObjectRef } from './Outliner';
 import { Icon, type IconName } from './Icon';
 import { THUMBNAIL_PIXELS, Tile, type ThumbnailRequest } from './Thumbnail';
-import { LENS_PRESETS, MAX_LENS_MM, MIN_LENS_MM, normalizeView, type CameraView } from '../core/camera';
-import { partForControl, DEFAULT_BACKGROUND, newCharacterId, newLightId, newPropId, type ExportRequest, type LightEntry, type SceneCharacter, type SceneFile, type SceneState } from './App';
+import { LENS_PRESETS, MAX_LENS_MM, MIN_LENS_MM, type CameraView } from '../core/camera';
+import { partForControl, defaultScene, fileFromScene, newLightId, newPropId, sceneFromFile, type ExportRequest, type LightEntry, type SceneCharacter, type SceneFile, type SceneState } from './App';
 // #endregion
 
 // #region Config
@@ -47,6 +48,7 @@ const PRESET_POSES = (Object.values(import.meta.glob('../../poses/*.pose.json', 
   a.name.localeCompare(b.name),
 );
 const MY_POSES_STORAGE_KEY = 'poser.myPoses';
+const MY_CHARACTERS_STORAGE_KEY = 'poser.myCharacters';
 const THUMBNAIL_BACKGROUND = '#eef0f5';
 // The right arm raised toward the camera, so a hand shape reads in a small picture.
 const HAND_PICTURE_JOINTS: Pose['joints'] = { shoulder_r: { flexion: 80 }, elbow_r: { flexion: 70 } };
@@ -76,6 +78,13 @@ const LIGHT_KINDS: { kind: LightKind; label: string }[] = [
   { kind: 'point', label: 'Lamp' },
   { kind: 'ambient', label: 'Ambient' },
 ];
+
+interface BackupFile {
+  format: 'poser.backup/1';
+  scene: SceneFile;
+  poses: PoseFile[];
+  characters: CharacterProfile[];
+}
 
 const BUILD_SLIDERS: { key: keyof CharacterProfile['build']; label: string; min: number; max: number; step: number }[] = [
   { key: 'weight', label: 'Weight (thin – heavy)', min: -1, max: 1, step: 0.05 },
@@ -162,6 +171,14 @@ export function Panel(props: PanelProps) {
       return [];
     }
   });
+  const [myCharacters, setMyCharacters] = useState<CharacterProfile[]>(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(MY_CHARACTERS_STORAGE_KEY) ?? '[]');
+      return Array.isArray(stored) ? stored.map(normalizeProfile) : [];
+    } catch {
+      return [];
+    }
+  });
 
   useEffect(() => {
     if (!message) return;
@@ -187,6 +204,15 @@ export function Panel(props: PanelProps) {
     }
   };
 
+  const saveMyCharacters = (profiles: CharacterProfile[]) => {
+    setMyCharacters(profiles);
+    try {
+      localStorage.setItem(MY_CHARACTERS_STORAGE_KEY, JSON.stringify(profiles));
+    } catch {
+      setMessage('This browser would not keep the character; use "Download character" instead');
+    }
+  };
+
   // A library pose replaces the joint angles but keeps where the character stands and which way it faces.
   const applyPose = (file: PoseFile) => {
     if (!selected) return;
@@ -201,17 +227,21 @@ export function Panel(props: PanelProps) {
   // Opened files and share links both end up here, so a link behaves exactly like opening the file.
   const openData = (data: { format?: string; name?: string }) => {
     if (data.format === 'poser.scene/1') {
-      const scene = data as SceneFile;
-      const camera = typeof scene.camera === 'object' && scene.camera ? (normalizeView(scene.camera) ?? undefined) : undefined;
-      props.onReplaceScene({
-        characters: scene.characters.map((entry) => ({ id: newCharacterId(), profile: normalizeProfile(entry.profile), pose: entry.pose ?? {}, isLocked: entry.locked === true, isHidden: entry.hidden === true })),
-        sceneProps: (Array.isArray(scene.props) ? scene.props.filter((prop) => typeof prop === 'object' && prop) : []).map((prop) => ({ ...normalizeProp(prop), id: newPropId(), isLocked: prop.locked === true, isHidden: prop.hidden === true })),
-        // Scenes saved before lights existed get the default lights.
-        lights: (Array.isArray(scene.lights) ? scene.lights.filter((light) => typeof light === 'object' && light) : DEFAULT_LIGHTS).map((light) => ({ ...normalizeLight(light), id: newLightId(), isLocked: 'locked' in light && light.locked === true, isHidden: 'hidden' in light && light.hidden === true })),
-        background: /^#[0-9a-f]{6}$/i.test(scene.background ?? '') ? scene.background! : DEFAULT_BACKGROUND,
-        views: (Array.isArray(scene.views) ? scene.views : []).flatMap((view) => (typeof view === 'object' && view ? (normalizeView(view) ?? []) : [])),
-      }, camera);
-      setMessage(`Opened scene with ${scene.characters.length} characters`);
+      const opened = sceneFromFile(data as SceneFile);
+      props.onReplaceScene(opened.scene, opened.camera);
+      setMessage(`Opened scene with ${opened.scene.characters.length} characters`);
+      return;
+    }
+    // A backup adds its poses and characters to this browser's lists (the backup's copy wins on the same name) and opens its scene.
+    if (data.format === 'poser.backup/1') {
+      const backup = data as BackupFile;
+      const poses = Array.isArray(backup.poses) ? backup.poses.filter((pose) => pose?.format === 'poser.pose/1') : [];
+      const profiles = Array.isArray(backup.characters) ? backup.characters.filter((profile) => typeof profile === 'object' && profile).map(normalizeProfile) : [];
+      const opened = sceneFromFile(backup.scene);
+      saveMyPoses([...myPoses.filter((entry) => !poses.some((pose) => pose.name === entry.name)), ...poses]);
+      saveMyCharacters([...myCharacters.filter((entry) => !profiles.some((profile) => profile.name === entry.name)), ...profiles]);
+      props.onReplaceScene(opened.scene, opened.camera);
+      setMessage(`Restored the scene, ${poses.length === 1 ? '1 pose' : `${poses.length} poses`} and ${profiles.length === 1 ? '1 character' : `${profiles.length} characters`}`);
       return;
     }
     if (data.format === 'poser.character/1') {
@@ -298,26 +328,24 @@ export function Panel(props: PanelProps) {
     }
   };
 
-  const sceneFile = (): SceneFile => {
-    const camera = props.getCameraView();
-    return {
-      format: 'poser.scene/1',
-      characters: characters.map(({ profile, pose, isLocked, isHidden }) => ({ profile, pose, ...(isLocked && { locked: true }), ...(isHidden && { hidden: true }) })),
-      ...(props.sceneProps.length > 0 && { props: props.sceneProps.map(({ id: _id, isLocked, isHidden, ...prop }) => ({ ...prop, ...(isLocked && { locked: true }), ...(isHidden && { hidden: true }) })) }),
-      lights: props.lights.map(({ id: _id, isLocked, isHidden, ...light }) => ({ ...light, ...(isLocked && { locked: true }), ...(isHidden && { hidden: true }) })),
-      background: props.background,
-      ...(camera && { camera }),
-      ...(props.views.length > 0 && { views: props.views }),
-    };
-  };
+  const sceneFile = () => fileFromScene({ characters, sceneProps: props.sceneProps, lights: props.lights, background: props.background, views: props.views }, props.getCameraView());
 
-  const saveScene = () => {
-    const scene = sceneFile();
+  const download = (data: object, fileName: string) => {
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([JSON.stringify(scene, null, 2)], { type: 'application/json' }));
-    link.download = 'scene.scene.json';
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    link.download = fileName;
     link.click();
     URL.revokeObjectURL(link.href);
+  };
+
+  const backUp = () => {
+    const backup: BackupFile = { format: 'poser.backup/1', scene: sceneFile(), poses: myPoses, characters: myCharacters };
+    download(backup, `poser-backup-${new Date().toISOString().slice(0, 10)}.json`);
+  };
+
+  const startNewScene = () => {
+    props.onReplaceScene(defaultScene());
+    setMessage('New scene. Undo brings the old one back.');
   };
 
   const isCharacterMode = mode === 'pose' || mode === 'library' || mode === 'body';
@@ -374,15 +402,22 @@ export function Panel(props: PanelProps) {
               <>
                 <div className="menu-backdrop" onClick={() => setIsMenuOpen(false)} />
                 <div className="menu-list" onClick={() => setIsMenuOpen(false)}>
-                  <label className="button">
+                  <button onClick={startNewScene} title="Start over with the sample characters (undo brings this scene back)">
+                    New scene
+                  </button>
+                  <label className="button" title="A scene, character, pose or backup file">
                     Open file…
                     <input type="file" accept=".json,application/json" onChange={openFile} hidden />
                   </label>
-                  <button onClick={saveScene}>Save scene</button>
+                  <button onClick={() => download(sceneFile(), 'scene.scene.json')}>Save scene</button>
                   <button onClick={() => share('scene', sceneFile(), 'this scene')} title="Copy or send a link that opens this scene, characters and poses included">
                     Share link
                   </button>
                   <button onClick={() => setIsExportOpen(true)}>Save image…</button>
+                  <hr />
+                  <button onClick={backUp} title="One file with this scene, My poses and My characters; open it to bring them back, here or in another browser">
+                    Back up everything
+                  </button>
                 </div>
               </>
             )}
@@ -441,7 +476,9 @@ export function Panel(props: PanelProps) {
           props.onSelectObject(object);
           props.onFocusObject(object);
         }}
-        onAddCharacter={() => props.onAddCharacter(DEFAULT_PROFILE)}
+        myCharacters={myCharacters}
+        onAddCharacter={props.onAddCharacter}
+        onForgetCharacter={(name) => saveMyCharacters(myCharacters.filter((entry) => entry.name !== name))}
         onAddProp={addProp}
         onAddLight={addLight}
       />
@@ -481,7 +518,18 @@ export function Panel(props: PanelProps) {
           {isCharacterMode && selected?.isLocked && <LockedCard name={selected.profile.name} onUnlock={() => props.onToggleLock({ kind: 'character', id: selected.id })} onRemove={() => props.onRemoveObject({ kind: 'character', id: selected.id })} />}
           {selected && !selected.isLocked && mode === 'pose' && <PoseCard {...props} selected={selected} isShowingMore={isShowingMore} onToggleMore={toggleMore} />}
           {selected && !selected.isLocked && mode === 'library' && <LibraryCard {...props} selected={selected} myPoses={myPoses} onApplyPose={applyPose} onSaveMyPoses={saveMyPoses} />}
-          {selected && !selected.isLocked && mode === 'body' && <BodyCard {...props} selected={selected} onShareCharacter={() => share('character', selected.profile, selected.profile.name)} />}
+          {selected && !selected.isLocked && mode === 'body' && (
+            <BodyCard
+              {...props}
+              selected={selected}
+              onShareCharacter={() => share('character', selected.profile, selected.profile.name)}
+              onSaveToMyCharacters={() => {
+                const isReplacing = myCharacters.some((entry) => entry.name === selected.profile.name);
+                saveMyCharacters([...myCharacters.filter((entry) => entry.name !== selected.profile.name), structuredClone(selected.profile)]);
+                setMessage(`${isReplacing ? 'Updated' : 'Saved'} ${selected.profile.name} in My characters; add it again from "Add" in the objects list`);
+              }}
+            />
+          )}
           {mode === 'prop' && selectedProp && (selectedProp.isLocked ? <LockedCard name={PROP_KINDS[selectedProp.kind].label} onUnlock={() => props.onToggleLock({ kind: 'prop', id: selectedProp.id })} onRemove={() => props.onRemoveObject({ kind: 'prop', id: selectedProp.id })} /> : <PropCard {...props} prop={selectedProp} />)}
           {mode === 'light' && selectedLight && (selectedLight.isLocked ? <LockedCard name="This light" onUnlock={() => props.onToggleLock({ kind: 'light', id: selectedLight.id })} onRemove={() => props.onRemoveObject({ kind: 'light', id: selectedLight.id })} /> : <LightCard {...props} light={selectedLight} />)}
           {(mode === 'prop' && !selectedProp) || (mode === 'light' && !selectedLight) ? <p className="hint">Pick one in the list, or add one with "+ Add".</p> : null}
@@ -739,9 +787,10 @@ function LibraryCard({ selected, onUpdateCharacter, myPoses, onApplyPose, onSave
 interface BodyCardProps extends PanelProps {
   selected: SceneCharacter;
   onShareCharacter: () => void;
+  onSaveToMyCharacters: () => void;
 }
 
-function BodyCard({ selected, onUpdateCharacter, onRemoveCharacter, onShareCharacter, isFrontView, onToggleFrontView }: BodyCardProps) {
+function BodyCard({ selected, onUpdateCharacter, onRemoveCharacter, onShareCharacter, onSaveToMyCharacters, isFrontView, onToggleFrontView }: BodyCardProps) {
   const { profile } = selected;
   const setProfile = (change: Partial<CharacterProfile>) => onUpdateCharacter(selected.id, { profile: { ...profile, ...change } });
 
@@ -813,6 +862,7 @@ function BodyCard({ selected, onUpdateCharacter, onRemoveCharacter, onShareChara
 
       <h3>Keep or share</h3>
       <div className="row">
+        <button onClick={onSaveToMyCharacters}>Save to My characters</button>
         <button onClick={downloadProfile}>Download character</button>
         <button onClick={onShareCharacter}>Share link</button>
         <button className="danger" onClick={() => onRemoveCharacter(selected.id)}>

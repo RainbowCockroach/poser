@@ -145,6 +145,10 @@ no wheel or middle button), so extra buttons and keys are only faster ways.
 20. ✅ Icons: the top bar, the card header and the card actions use line icons (`src/app/Icon.tsx`); card actions
     show a short word under the icon and say the whole thing and its key in the tooltip. No first-run tips. Hover
     looks only apply on devices with a real mouse, so a tapped button doesn't stay outlined on a phone.
+21. ✅ Keeps your work: the scene and camera are written to localStorage half a second after each change (and when
+    the tab is hidden) and opened on the next visit. "New scene" goes back to the sample characters as one undo step.
+    "My characters" sit next to "My poses"; "Back up everything" exports both lists and the scene as
+    `poser.backup/1`, and "Open file" imports it (same names are replaced by the backup's copy).
 
 ## Sources
 

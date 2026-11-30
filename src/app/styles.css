@@ -891,7 +891,24 @@ select,
   overflow-y: auto;
 }
 
-.add-menu hr {
+.add-saved {
+  display: flex;
+  align-items: center;
+}
+
+.add-saved > button:first-child {
+  flex: 1;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+  border-color: transparent;
+}
+
+.add-saved .outliner-tool {
+  opacity: 0.7;
+}
+
+.menu-list hr {
   width: 100%;
   margin: 2px 0;
   border: none;

@@ -13,7 +13,11 @@ npm run poser -- help   # CLI for agents: render, touch, check, pose (see AGENTS
 ```
 
 - Characters: `characters/*.oc.json` load at startup. Share them, or open one with "Open file".
-- Scenes: "Save scene" writes a `.scene.json` that includes its characters.
+- Scenes: "Save scene" writes a `.scene.json` that includes its characters. The scene and the camera are also kept
+  in the browser as you work, so a reload or a later visit opens where you left off; "New scene" starts over
+  (undo brings the old one back). "Back up everything" writes one file with the scene, My poses and My characters;
+  opening it (here or in another browser) brings them all back.
+- My characters: "Save to My characters" (Body) keeps a character in the browser; add it again from "Add".
 - Share link: one link opens the whole scene (or one character, from Body) on a friend's phone or computer.
   Everything is inside the link after `#`, so nothing is uploaded.
 - Layout: the ☰ menu opens, saves and shares. The objects list on the left (on phones a sheet opened from the
