@@ -292,7 +292,7 @@ export function App() {
   const latestTouchJob = useRef(0);
 
   // A whole-body lean can take a second or more on a phone, so it runs in a worker and the page keeps moving.
-  // Only the newest touch lands, and only on a character nobody posed while it was worked out.
+  // Only the newest touch lands, and only when neither character was posed while it was worked out.
   const touchOnDrop = (character: SceneCharacter, part: string, target: TouchTarget, side: TouchSide = 'nearest') => {
     if (part.startsWith('hand') && target.part.startsWith('hand') && target.characterId !== character.id) return holdHandsWith(character.id, target.characterId);
     const targetName = BODY_PARTS[target.part]?.label.toLowerCase() ?? target.part;
@@ -312,7 +312,11 @@ export function App() {
       .then((touched) => {
         if (job !== latestTouchJob.current) return;
         console.log(`Touch worked out in ${Math.round(performance.now() - startedAt)} ms`);
-        if (latestCharacters.current.find((entry) => entry.id === character.id)?.pose !== character.pose) return setTouchMessage(`${character.profile.name} moved while the touch was worked out; try it again.`);
+        const mover = latestCharacters.current.find((entry) => entry.id === character.id);
+        if (!mover) return setTouchMessage('');
+        const targetBefore = list.find((entry) => entry.id === target.characterId);
+        const targetNow = latestCharacters.current.find((entry) => entry.id === target.characterId);
+        if (mover.pose !== character.pose || targetNow?.pose !== targetBefore?.pose) return setTouchMessage('Something moved while the touch was worked out; try it again.');
         updateCharacter(character.id, { pose: touched.pose }, 'touch');
         const gap = Math.round(Math.abs(touched.gapMeters) * 100);
         setTouchMessage(gap < 1 ? '' : `Got within ${gap} cm of the ${targetName}; the joints can't reach further.`);
