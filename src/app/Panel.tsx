@@ -18,6 +18,7 @@ import { buildRig, DEFAULT_PROFILE, normalizeProfile, type CharacterProfile } fr
 import { DEFAULT_LIGHTS, LIGHT_PRESETS, MAX_INTENSITY, newLight, placementOf, positionFromPlacement, type LightKind, type LightPlacement, type SceneLight } from '../core/lights';
 import { newProp, PROP_KINDS, propBoxes, MAX_PROP_SIZE, MIN_PROP_SIZE, type PropKind } from '../core/props';
 import type { PropEntry } from './Props';
+import type { ReferencePicture } from './ReferenceImage';
 import { motionWords, partName } from './labels';
 import { Outliner, type ObjectRef } from './Outliner';
 import { Icon, type IconName } from './Icon';
@@ -131,6 +132,7 @@ interface PanelProps {
   onTogglePin: (pin: Pin) => void;
   onFoldCard: (isFolded: boolean) => void;
   onUpdateCharacter: (id: string, change: Partial<SceneCharacter>) => void;
+  onUpdateReference: (id: string, reference: ReferencePicture | undefined) => void;
   onChangeLights: (update: (lights: LightEntry[]) => LightEntry[], key: string) => void;
   onChangeBackground: (color: string) => void;
   onExport: (request: ExportRequest) => void;
@@ -824,7 +826,7 @@ interface BodyCardProps extends PanelProps {
   onSaveToMyCharacters: () => void;
 }
 
-function BodyCard({ selected, onUpdateCharacter, onRemoveCharacter, onShareCharacter, onSaveToMyCharacters, isFrontView, onToggleFrontView }: BodyCardProps) {
+function BodyCard({ selected, onUpdateCharacter, onUpdateReference, onRemoveCharacter, onShareCharacter, onSaveToMyCharacters, isFrontView, onToggleFrontView }: BodyCardProps) {
   const { profile } = selected;
   const setProfile = (change: Partial<CharacterProfile>) => onUpdateCharacter(selected.id, { profile: { ...profile, ...change } });
 
@@ -840,8 +842,10 @@ function BodyCard({ selected, onUpdateCharacter, onRemoveCharacter, onShareChara
     const file = event.target.files?.[0];
     if (!file) return;
     if (selected.reference) URL.revokeObjectURL(selected.reference.url);
-    onUpdateCharacter(selected.id, { reference: { url: URL.createObjectURL(file), opacity: selected.reference?.opacity ?? 0.6 } });
+    onUpdateReference(selected.id, { url: URL.createObjectURL(file), opacity: selected.reference?.opacity ?? 0.6, offset: [0, 0], scale: 1, stretch: 1, isAdjusting: true });
   };
+  const reference = selected.reference;
+  const setReference = (change: Partial<ReferencePicture>) => onUpdateReference(selected.id, { ...reference!, ...change });
 
   return (
     <>
@@ -870,7 +874,10 @@ function BodyCard({ selected, onUpdateCharacter, onRemoveCharacter, onShareChara
       ))}
 
       <h3>Reference image</h3>
-      <p className="hint">A sprite cropped from the top of the head to the feet. It is scaled to the character's height and placed behind it; the flat front view lines them up.</p>
+      <p className="hint">
+        A picture to shape the character against, placed behind it at its height. Turn on "Adjust on canvas" to drag the picture, zoom it with the mouse wheel, or pull a
+        corner to resize it (Shift stretches it). The flat front view lines them up.
+      </p>
       <div className="row">
         <label className="button">
           Choose image
@@ -880,13 +887,23 @@ function BodyCard({ selected, onUpdateCharacter, onRemoveCharacter, onShareChara
           Flat front view
         </button>
       </div>
-      {selected.reference && (
+      {reference && (
         <>
-          <Slider label="Opacity" min={0.1} max={1} step={0.05} value={selected.reference.opacity} onChange={(opacity) => onUpdateCharacter(selected.id, { reference: { ...selected.reference!, opacity } })} />
+          <div className="row">
+            <button className={reference.isAdjusting ? 'is-active' : ''} aria-pressed={reference.isAdjusting} onClick={() => setReference({ isAdjusting: !reference.isAdjusting })}>
+              Adjust on canvas
+            </button>
+            <button onClick={() => setReference({ offset: [0, 0], scale: 1, stretch: 1 })}>Fit to character</button>
+          </div>
+          <Slider label="Opacity" min={0.1} max={1} step={0.05} value={reference.opacity} onChange={(opacity) => setReference({ opacity })} />
+          <Slider label="Size" unit="×" min={0.25} max={4} step={0.01} value={reference.scale} onChange={(scale) => setReference({ scale })} />
+          <Slider label="Width" unit="×" min={0.5} max={2} step={0.01} value={reference.stretch} onChange={(stretch) => setReference({ stretch })} />
+          <Slider label="Left / right" unit=" m" min={-2} max={2} step={0.005} value={reference.offset[0]} onChange={(x) => setReference({ offset: [x, reference.offset[1]] })} />
+          <Slider label="Up / down" unit=" m" min={-2} max={2} step={0.005} value={reference.offset[1]} onChange={(y) => setReference({ offset: [reference.offset[0], y] })} />
           <button
             onClick={() => {
-              URL.revokeObjectURL(selected.reference!.url);
-              onUpdateCharacter(selected.id, { reference: undefined });
+              URL.revokeObjectURL(reference.url);
+              onUpdateReference(selected.id, undefined);
             }}
           >
             Remove image

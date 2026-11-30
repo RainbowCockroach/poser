@@ -15,7 +15,7 @@ import { Canvas, events as pointerEvents, useFrame, useThree } from '@react-thre
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { FISHEYE_SHADER, fisheyeView, sourceFieldOfViewDegrees, sourceSharpnessScale, toSourcePointer, updateFisheyeView } from './fisheyeView';
 import { Grid, Html, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
-import { Box3, HalfFloatType, MOUSE, ShaderMaterial, UniformsUtils, WebGLRenderTarget, PerspectiveCamera as ThreePerspectiveCamera, SRGBColorSpace, TextureLoader, Vector2, Vector3, type Texture } from 'three';
+import { Box3, HalfFloatType, MOUSE, ShaderMaterial, UniformsUtils, WebGLRenderTarget, PerspectiveCamera as ThreePerspectiveCamera, Vector2, Vector3 } from 'three';
 import { Mannequin } from './Mannequin';
 import { Panel, type Mode, type ViewName } from './Panel';
 import type { ObjectRef } from './Outliner';
@@ -33,6 +33,7 @@ import { DEFAULT_LIGHTS, normalizeLight, type SceneLight } from '../core/lights'
 import { partOfBone, pinOfBone, useDragPosing, type TouchTarget } from './useDragPosing';
 import { holdHands } from '../core/holding';
 import { Handles } from './Handles';
+import { ReferenceImage, type ReferencePicture } from './ReferenceImage';
 import { PropMeshes, type PropEntry } from './Props';
 import { normalizeProp, propBoxes, type SceneProp } from '../core/props';
 import { clampFisheyeDegrees, DEFAULT_FISHEYE_DEGREES, DEFAULT_LENS_MM, distanceForLens, fieldOfViewDegrees, fisheyeEquivalentLensMm, normalizeView, type CameraView } from '../core/camera';
@@ -44,7 +45,7 @@ export interface SceneCharacter {
   id: string;
   profile: CharacterProfile;
   pose: Pose;
-  reference?: { url: string; opacity: number };
+  reference?: ReferencePicture;
   // A locked character can't be selected, dragged or posed until it is unlocked; it can still be removed.
   isLocked?: boolean;
   // A hidden object isn't drawn, can't be clicked and doesn't count for landing on props; a hidden light is off.
@@ -580,6 +581,10 @@ export function App() {
   const updateCharacter = (id: string, change: Partial<SceneCharacter>, key = `${id}:${Object.keys(change).join()}`) =>
     changeCharacters((list) => list.map((character) => (character.id === id ? { ...character, ...change } : character)), key);
 
+  // Undo keeps whatever reference picture is showing (see travel), so changing one makes no undo step.
+  const updateReference = (id: string, reference: ReferencePicture | undefined) =>
+    setScene((current) => ({ ...current, present: { ...current.present, characters: current.present.characters.map((character) => (character.id === id ? { ...character, reference } : character)) } }));
+
   return (
     <div className={isCleanView ? 'app is-clean' : 'app'}>
       <div className="stage" ref={stageElement}>
@@ -663,6 +668,7 @@ export function App() {
               if (!isCharacterMode) setMode('pose');
             }}
             onPose={(id, pose, gestureKey) => updateCharacter(id, { pose }, gestureKey)}
+            onUpdateReference={updateReference}
           />
         </Canvas>
         {touchPick && !isCleanView && <TouchForm characters={characters} pick={touchPick} onChange={setTouchPick} onTouch={() => runTouch(touchPick)} onCancel={() => setTouchPick(null)} />}
@@ -809,6 +815,7 @@ export function App() {
         onToggleLock={toggleLock}
         onSelectControl={setSelectedControl}
         onUpdateCharacter={updateCharacter}
+        onUpdateReference={updateReference}
         onReplaceScene={(next, camera) => {
           changeScene(() => next, 'replace');
           setSceneVersion((version) => version + 1);
@@ -871,6 +878,7 @@ interface StageProps {
   onExported: () => void;
   onSelect: (id: string, control: string | null) => void;
   onPose: (id: string, pose: Pose, gestureKey: string) => void;
+  onUpdateReference: (id: string, reference: ReferencePicture | undefined) => void;
 }
 
 function Stage(props: StageProps) {
@@ -1164,7 +1172,14 @@ function Stage(props: StageProps) {
               onTwist={(control, motion, degrees, startPose, gestureKey) => props.onTwist(character.id, control, motion, degrees, startPose, gestureKey)}
             />
           )}
-          {character.reference && <ReferenceImage character={character} isVisible={!isExporting} />}
+          {character.reference && (
+            <ReferenceImage
+              character={character}
+              isVisible={!isExporting}
+              isAdjusting={character.reference.isAdjusting && character.id === selected?.id && !isExporting}
+              onChange={(reference) => props.onUpdateReference(character.id, reference)}
+            />
+          )}
           {character.id === selected?.id && !props.isCleanView && !fisheyeView.isOn && (
             <Html position={[character.pose.position?.[0] ?? 0, character.profile.heightCm / 100 + 0.12, character.pose.position?.[2] ?? 0]} center className="name-label" zIndexRange={[1, 0]}>
               {character.profile.name} · {character.profile.heightCm} cm
@@ -1242,29 +1257,5 @@ export function newLightId() {
 export function newPropId() {
   idCounter += 1;
   return `prop-${idCounter}`;
-}
-
-function ReferenceImage({ character, isVisible }: { character: SceneCharacter; isVisible: boolean }) {
-  const [texture, setTexture] = useState<Texture | null>(null);
-  const url = character.reference!.url;
-
-  useEffect(() => {
-    const loaded = new TextureLoader().load(url, (result) => setTexture(result));
-    loaded.colorSpace = SRGBColorSpace;
-    return () => loaded.dispose();
-  }, [url]);
-
-  if (!texture) return null;
-  const height = character.profile.heightCm / 100;
-  const image = texture.image as HTMLImageElement;
-  const width = (height * image.width) / image.height;
-  const [x, , z] = character.pose.position ?? [0, 0, 0];
-
-  return (
-    <mesh visible={isVisible} position={[x, height / 2, z - 0.4]} renderOrder={-1}>
-      <planeGeometry args={[width, height]} />
-      <meshBasicMaterial map={texture} transparent opacity={character.reference!.opacity} depthWrite={false} />
-    </mesh>
-  );
 }
 // #endregion
