@@ -20,6 +20,7 @@ import { newProp, PROP_KINDS, propBoxes, MAX_PROP_SIZE, MIN_PROP_SIZE, type Prop
 import type { PropEntry } from './Props';
 import type { ReferencePicture } from './ReferenceImage';
 import { ColorPicker } from './ColorPicker';
+import { TouchBodyCard, type MeasureKey } from './TouchBodyCard';
 import { motionWords, partName } from './labels';
 import { Outliner, type ObjectRef } from './Outliner';
 import { Icon, type IconName } from './Icon';
@@ -134,6 +135,11 @@ interface PanelProps {
   onFoldCard: (isFolded: boolean) => void;
   onUpdateCharacter: (id: string, change: Partial<SceneCharacter>) => void;
   onUpdateReference: (id: string, reference: ReferencePicture | undefined) => void;
+  isPhoneLayout: boolean;
+  bodyMeasure: MeasureKey;
+  isBodyCompact: boolean;
+  onFocusMeasure: (measure: MeasureKey, isCompact: boolean) => void;
+  onClearBodyPart: () => void;
   onChangeLights: (update: (lights: LightEntry[]) => LightEntry[], key: string) => void;
   onChangeBackground: (color: string) => void;
   onExport: (request: ExportRequest) => void;
@@ -361,6 +367,13 @@ export function Panel(props: PanelProps) {
   };
 
   const isCharacterMode = mode === 'pose' || mode === 'library' || mode === 'body';
+  const isTouchBody = props.isPhoneLayout && mode === 'body' && !!selected && !selected.isLocked;
+  const saveToMyCharacters = () => {
+    if (!selected) return;
+    const isReplacing = myCharacters.some((entry) => entry.name === selected.profile.name);
+    saveMyCharacters([...myCharacters.filter((entry) => entry.name !== selected.profile.name), structuredClone(selected.profile)]);
+    setMessage(`${isReplacing ? 'Updated' : 'Saved'} ${selected.profile.name} in My characters; add it again from "Add" in the objects list`);
+  };
   const selectedProp = props.sceneProps.find((prop) => prop.id === props.selectedPropId) ?? null;
   const selectedLight = props.lights.find((light) => light.id === props.selectedLightId) ?? null;
   const selectedObject: ObjectRef = isCharacterMode
@@ -520,7 +533,7 @@ export function Panel(props: PanelProps) {
         onAddLight={addLight}
       />
 
-      <aside className={props.isCardFolded ? 'card is-collapsed' : 'card'} aria-label={cardTitle}>
+      <aside className={['card', props.isCardFolded && 'is-collapsed', isTouchBody && 'is-touch-body', isTouchBody && props.isBodyCompact && 'is-compact'].filter(Boolean).join(' ')} aria-label={cardTitle}>
         <header className="card-header">
           {/* On phones the title opens the objects list, to switch to another character without finding it on the stage. */}
           <button className="card-title" onClick={() => setIsLayersOpen(true)} aria-label={`${cardTitle}: pick another object`}>
@@ -555,16 +568,22 @@ export function Panel(props: PanelProps) {
           {isCharacterMode && selected?.isLocked && <LockedCard name={selected.profile.name} onUnlock={() => props.onToggleLock({ kind: 'character', id: selected.id })} onRemove={() => props.onRemoveObject({ kind: 'character', id: selected.id })} />}
           {selected && !selected.isLocked && mode === 'pose' && <PoseCard {...props} selected={selected} isShowingMore={isShowingMore} onToggleMore={toggleMore} />}
           {selected && !selected.isLocked && mode === 'library' && <LibraryCard {...props} selected={selected} myPoses={myPoses} onApplyPose={applyPose} onSaveMyPoses={saveMyPoses} />}
-          {selected && !selected.isLocked && mode === 'body' && (
+          {isTouchBody && selected && (
+            <TouchBodyCard
+              {...props}
+              selected={selected}
+              measure={props.bodyMeasure}
+              isCompact={props.isBodyCompact}
+              onShareCharacter={() => share('character', selected.profile, selected.profile.name)}
+              onSaveToMyCharacters={saveToMyCharacters}
+            />
+          )}
+          {!isTouchBody && selected && !selected.isLocked && mode === 'body' && (
             <BodyCard
               {...props}
               selected={selected}
               onShareCharacter={() => share('character', selected.profile, selected.profile.name)}
-              onSaveToMyCharacters={() => {
-                const isReplacing = myCharacters.some((entry) => entry.name === selected.profile.name);
-                saveMyCharacters([...myCharacters.filter((entry) => entry.name !== selected.profile.name), structuredClone(selected.profile)]);
-                setMessage(`${isReplacing ? 'Updated' : 'Saved'} ${selected.profile.name} in My characters; add it again from "Add" in the objects list`);
-              }}
+              onSaveToMyCharacters={saveToMyCharacters}
             />
           )}
           {mode === 'prop' && selectedProp && (selectedProp.isLocked ? <LockedCard name={PROP_KINDS[selectedProp.kind].label} onUnlock={() => props.onToggleLock({ kind: 'prop', id: selectedProp.id })} onRemove={() => props.onRemoveObject({ kind: 'prop', id: selectedProp.id })} /> : <PropCard {...props} prop={selectedProp} />)}

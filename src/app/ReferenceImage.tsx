@@ -1,8 +1,8 @@
 /*
  * A character's reference picture: a flat image standing behind it, facing the flat front view. It starts as tall
  * as the character, then keeps its size in meters, so reshaping the character leaves it alone.
- * With "Adjust on canvas" on, dragging the picture moves it, the mouse wheel over it zooms around the pointer, and
- * dragging a corner resizes it from the opposite corner (hold Shift to stretch it freely).
+ * While it is being placed, dragging the picture moves it, the mouse wheel or a pinch zooms it around the pointer or
+ * fingers, and dragging a corner resizes it from the opposite corner (hold Shift to stretch it freely).
  * The picture is a local blob URL for this visit only, so it is never saved and undo leaves it alone.
  */
 
@@ -80,7 +80,8 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
   const width = height * aspect * reference.stretch;
   const [characterX, , characterZ] = character.pose.position ?? [0, 0, 0];
   const center = new Vector3(characterX + reference.offset[0], height / 2 + reference.offset[1], characterZ - DISTANCE_BEHIND_CHARACTER);
-  const handleSize = Math.min(0.08, Math.max(0.025, Math.min(width, height) * 0.05));
+  // Fingers need bigger corners than a mouse.
+  const handleSize = matchMedia('(pointer: coarse)').matches ? Math.min(0.16, Math.max(0.05, Math.min(width, height) * 0.1)) : Math.min(0.08, Math.max(0.025, Math.min(width, height) * 0.05));
 
   const plane = new Plane(new Vector3(0, 0, 1), -center.z);
   const raycaster = new Raycaster();
@@ -102,6 +103,7 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
   const startDrag = (event: ThreeEvent<PointerEvent>, follow: (movement: Vector3, moveEvent: PointerEvent) => void) => {
     if (event.nativeEvent.button !== 0) return;
     event.stopPropagation();
+    if (isDragging.current) return;
     const grabbed = pointerAt(event.nativeEvent.clientX, event.nativeEvent.clientY);
     if (!grabbed) return;
     const { pointerId } = event.nativeEvent;
@@ -121,6 +123,65 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
     };
     isDragging.current = true;
     if (controls) controls.enabled = false;
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleEnd);
+    window.addEventListener('pointercancel', handleEnd);
+  };
+
+  // One finger moves the picture; a second finger anywhere turns it into a pinch that zooms around the fingers.
+  const moveOrPinch = (event: ThreeEvent<PointerEvent>) => {
+    if (event.nativeEvent.button !== 0) return;
+    event.stopPropagation();
+    // A second finger landing on the picture joins the gesture already running (its window listener), not a new one.
+    if (isDragging.current) return;
+    const fingers = new Map([[event.pointerId, { clientX: event.nativeEvent.clientX, clientY: event.nativeEvent.clientY }]]);
+    let placed = { center: center.clone(), width, height };
+    let start = { ...placed, anchor: center.clone(), spread: 1 };
+
+    const measureFingers = () => {
+      const points = [...fingers.values()].slice(0, 2).map((finger) => pointerAt(finger.clientX, finger.clientY));
+      if (points.some((point) => !point)) return null;
+      const [first, second] = points as Vector3[];
+      if (!second) return { anchor: first, spread: 1 };
+      return { anchor: first.clone().add(second).multiplyScalar(0.5), spread: Math.max(0.01, first.distanceTo(second)) };
+    };
+    const restart = () => {
+      const measured = measureFingers();
+      if (measured) start = { center: placed.center.clone(), width: placed.width, height: placed.height, ...measured };
+    };
+    restart();
+
+    const handleDown = (downEvent: PointerEvent) => {
+      if (fingers.size >= 2) return;
+      fingers.set(downEvent.pointerId, { clientX: downEvent.clientX, clientY: downEvent.clientY });
+      restart();
+    };
+    const handleMove = (moveEvent: PointerEvent) => {
+      if (!fingers.has(moveEvent.pointerId)) return;
+      fingers.set(moveEvent.pointerId, { clientX: moveEvent.clientX, clientY: moveEvent.clientY });
+      const measured = measureFingers();
+      if (!measured) return;
+      const newHeight = Math.min(MAX_HEIGHT_METERS, Math.max(MIN_HEIGHT_METERS, (start.height * measured.spread) / start.spread));
+      const factor = newHeight / start.height;
+      placed = { center: measured.anchor.clone().add(start.center.clone().sub(start.anchor).multiplyScalar(factor)), width: start.width * factor, height: newHeight };
+      place(placed.center, placed.width, placed.height);
+    };
+    const handleEnd = (endEvent: PointerEvent) => {
+      if (!fingers.delete(endEvent.pointerId)) return;
+      if (fingers.size > 0) {
+        restart();
+        return;
+      }
+      window.removeEventListener('pointerdown', handleDown);
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleEnd);
+      window.removeEventListener('pointercancel', handleEnd);
+      isDragging.current = false;
+      if (controls) controls.enabled = !isHovering.current;
+    };
+    isDragging.current = true;
+    if (controls) controls.enabled = false;
+    window.addEventListener('pointerdown', handleDown);
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', handleEnd);
     window.addEventListener('pointercancel', handleEnd);
@@ -158,7 +219,7 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
         position={center}
         scale={[width, height, 1]}
         renderOrder={-1}
-        onPointerDown={isAdjusting ? (event) => startDrag(event, (movement) => place(center.clone().add(movement.setZ(0)), width, height)) : undefined}
+        onPointerDown={isAdjusting ? moveOrPinch : undefined}
         onWheel={isAdjusting ? zoomAround : undefined}
         onPointerOver={
           isAdjusting

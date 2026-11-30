@@ -23,6 +23,8 @@ const TOUCH_GRAB_RADIUS = 0.08;
 const WHOLE_HAND_BELOW_PIXELS = 110;
 const DOUBLE_PRESS_MILLISECONDS = 350;
 const DOUBLE_PRESS_PIXELS = 24;
+const TAP_MILLISECONDS = 500;
+const TAP_PIXELS = 10;
 // #endregion
 
 // #region Main flow
@@ -40,9 +42,11 @@ interface MannequinProps {
   onGrab: (grab: Grab) => void;
   onLookCloser: (bone: string) => void;
   onMenu: (bone: string, clientX: number, clientY: number) => void;
+  // When set, a tap picks the part instead of posing it, and drags stay with the camera.
+  onTapPart?: ((bone: string, clientX: number, clientY: number) => void) | null;
 }
 
-export function Mannequin({ characterId, profile, pose, highlightedBones, targetBone, pinnedBones, isPencilOnly, isLocked, isPicking, onPick, onGrab, onLookCloser, onMenu }: MannequinProps) {
+export function Mannequin({ characterId, profile, pose, highlightedBones, targetBone, pinnedBones, isPencilOnly, isLocked, isPicking, onPick, onGrab, onLookCloser, onMenu, onTapPart }: MannequinProps) {
   const rig = useMemo(() => buildRig(profile), [profile]);
   const camera = useThree((state) => state.camera);
   const viewportHeight = useThree((state) => state.size.height);
@@ -171,9 +175,24 @@ export function Mannequin({ characterId, profile, pose, highlightedBones, target
     }
     // A locked character lets the press through to whatever is behind it, or to the camera.
     if (isLocked) return;
-    event.stopPropagation();
     const boneGroup = grabbedBoneGroup(event.object, event.point);
     const { clientX, clientY } = event.nativeEvent;
+
+    if (onTapPart) {
+      if (event.nativeEvent.button !== 0) return;
+      // Keeps props and lights behind it from being grabbed; the camera listens to the page itself and still gets the drag.
+      event.stopPropagation();
+      const pressedAt = performance.now();
+      const handleUp = (upEvent: PointerEvent) => {
+        if (upEvent.pointerId !== event.pointerId) return;
+        window.removeEventListener('pointerup', handleUp);
+        const isTap = performance.now() - pressedAt < TAP_MILLISECONDS && Math.hypot(upEvent.clientX - clientX, upEvent.clientY - clientY) < TAP_PIXELS;
+        if (isTap) onTapPart(boneGroup.name, clientX, clientY);
+      };
+      window.addEventListener('pointerup', handleUp);
+      return;
+    }
+    event.stopPropagation();
 
     // A right-click that doesn't move opens the part's menu; a right-drag still slides the camera.
     if (event.nativeEvent.button === 2) {

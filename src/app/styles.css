@@ -1179,3 +1179,198 @@ select,
 }
 /* #endregion */
 
+
+/* #region Phone Body card */
+/* Only the tiles scroll; the adjust bar under them stays put, so scrolling can never change a value. */
+.card.is-touch-body {
+  max-height: 56dvh;
+}
+
+.card.is-touch-body .card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+.card.is-touch-body.is-compact .card-tabs {
+  display: none;
+}
+
+.touch-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.touch-body .segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 4px 0 6px;
+}
+
+.touch-body .segmented button {
+  min-height: 36px;
+  padding: 4px;
+  font-size: 13px;
+}
+
+.touch-body-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 8px;
+}
+
+.measure-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  align-content: start;
+}
+
+.measure-tile {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  min-height: 54px;
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.measure-tile small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.measure-tile strong {
+  font-size: 15px;
+}
+
+.measure-tile.is-active {
+  border: 2px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.measure-hint {
+  grid-column: 1 / -1;
+}
+
+.touch-body-actions {
+  flex-wrap: wrap;
+  margin: 2px 0 8px;
+}
+
+.touch-body-compact {
+  display: flex;
+  justify-content: center;
+  padding-top: 6px;
+}
+
+.adjust-bar {
+  flex-shrink: 0;
+  margin: 0 -14px;
+  padding: 8px 14px max(10px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--background);
+}
+
+.adjust-bar-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.adjust-bar-top strong {
+  flex: 1;
+  font-size: 14px;
+}
+
+.adjust-value {
+  min-width: 84px;
+  font: inherit;
+  font-weight: 650;
+  text-align: center;
+}
+
+input.adjust-value {
+  width: 84px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 2px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.adjust-bar-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.adjust-step {
+  width: 52px;
+  height: 52px;
+  font-size: 24px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.adjust-ruler {
+  position: relative;
+  flex: 1;
+  height: 52px;
+  border-radius: 12px;
+  background-color: var(--surface);
+  background-image: linear-gradient(var(--accent), var(--accent)), repeating-linear-gradient(to right, var(--muted) 0 1px, transparent 1px 12px);
+  background-size: 3px 60%, 100% 40%;
+  background-position: center center, 0 center;
+  background-repeat: no-repeat, repeat-x;
+  border: 1px solid var(--border);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: ew-resize;
+}
+
+.adjust-ruler span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  font-size: 10px;
+  text-align: center;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.part-chooser {
+  position: fixed;
+  min-width: 0;
+  max-width: calc(100vw - 16px);
+}
+
+.part-chooser strong {
+  padding: 2px 6px;
+  font-size: 13px;
+}
+
+.part-chooser-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.part-chooser-options button {
+  border-color: var(--border);
+}
+/* #endregion */

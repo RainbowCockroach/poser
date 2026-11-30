@@ -34,6 +34,7 @@ import { partOfBone, pinOfBone, useDragPosing, type TouchTarget } from './useDra
 import { holdHands } from '../core/holding';
 import { Handles } from './Handles';
 import { ReferenceImage, type ReferencePicture } from './ReferenceImage';
+import { bodyPartOfBone, measureLabel, type MeasureKey } from './TouchBodyCard';
 import { PropMeshes, type PropEntry } from './Props';
 import { normalizeProp, propBoxes, type SceneProp } from '../core/props';
 import { clampFisheyeDegrees, DEFAULT_FISHEYE_DEGREES, DEFAULT_LENS_MM, distanceForLens, fieldOfViewDegrees, fisheyeEquivalentLensMm, normalizeView, type CameraView } from '../core/camera';
@@ -109,6 +110,8 @@ const MENU_SETTLE_MILLISECONDS = 350;
 const FISHEYE_SETTLE_MILLISECONDS = 220;
 // About the part menu's height with every item, so it opens upward near the bottom of the window.
 const PART_MENU_HEIGHT_PIXELS = 440;
+// Must match the phone layout in styles.css (max-width: 760px).
+const PHONE_LAYOUT_QUERY = '(max-width: 760px)';
 // The body part a selected control stands for when it is asked to touch something.
 const PART_FOR_CONTROL: Record<string, string> = {
   wrist: 'hand', thumb: 'hand', index: 'hand', middle: 'hand', ring: 'hand', pinky: 'hand',
@@ -209,6 +212,24 @@ export function App() {
   };
 
   const [mode, setMode] = useState<Mode>('pose');
+  const [isPhoneLayout, setIsPhoneLayout] = useState(() => matchMedia(PHONE_LAYOUT_QUERY).matches);
+  const [bodyFocus, setBodyFocus] = useState<{ measure: MeasureKey; isCompact: boolean }>({ measure: 'heightCm', isCompact: false });
+  // A body part tapped on the stage in the phone Body card: it stays lit, and offers its measures while isChoosing.
+  const [bodyPart, setBodyPart] = useState<{ characterId: string; label: string; measures: MeasureKey[]; bones: string[]; clientX: number; clientY: number; isChoosing: boolean } | null>(null);
+  const isTouchBody = isPhoneLayout && mode === 'body';
+
+  useEffect(() => {
+    const query = matchMedia(PHONE_LAYOUT_QUERY);
+    const listener = () => setIsPhoneLayout(query.matches);
+    query.addEventListener('change', listener);
+    return () => query.removeEventListener('change', listener);
+  }, []);
+
+  // Leaving the Body card or picking someone else drops the lit part, unless the tap on that part is what picked them.
+  useEffect(() => {
+    setBodyPart((part) => (part && mode === 'body' && part.characterId === selectedId ? part : null));
+    setBodyFocus((focus) => ({ ...focus, isCompact: false }));
+  }, [mode, selectedId]);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isCleanView, setIsCleanView] = useState(false);
   const [isCardFolded, setIsCardFolded] = useState(false);
@@ -574,9 +595,12 @@ export function App() {
     return () => window.removeEventListener('keydown', listener);
   }, []);
 
-  const highlightedBones = selectedControl
-    ? Object.values(CONTROLS[selectedControl].motions).flatMap((motion) => motion.bones.map(([bone]) => bone))
-    : [];
+  const highlightedBones =
+    isTouchBody && bodyPart?.characterId === selectedId
+      ? bodyPart.bones
+      : selectedControl
+        ? Object.values(CONTROLS[selectedControl].motions).flatMap((motion) => motion.bones.map(([bone]) => bone))
+        : [];
 
   const updateCharacter = (id: string, change: Partial<SceneCharacter>, key = `${id}:${Object.keys(change).join()}`) =>
     changeCharacters((list) => list.map((character) => (character.id === id ? { ...character, ...change } : character)), key);
@@ -669,6 +693,17 @@ export function App() {
             }}
             onPose={(id, pose, gestureKey) => updateCharacter(id, { pose }, gestureKey)}
             onUpdateReference={updateReference}
+            onTapPart={
+              isTouchBody
+                ? (characterId, bone, clientX, clientY) => {
+                    const character = characters.find((entry) => entry.id === characterId);
+                    if (!character) return;
+                    const part = bodyPartOfBone(bone, buildRig(character.profile).bones.map((entry) => entry.name));
+                    setSelectedId(characterId);
+                    setBodyPart(part && { ...part, characterId, clientX, clientY, isChoosing: true });
+                  }
+                : null
+            }
           />
         </Canvas>
         {touchPick && !isCleanView && <TouchForm characters={characters} pick={touchPick} onChange={setTouchPick} onTouch={() => runTouch(touchPick)} onCancel={() => setTouchPick(null)} />}
@@ -683,6 +718,29 @@ export function App() {
           </button>
         )}
       </div>
+      {bodyPart?.isChoosing && (
+        <>
+          <div className="menu-backdrop" onClick={() => setBodyPart({ ...bodyPart, isChoosing: false })} />
+          <div className="menu-list part-chooser" style={{ left: Math.max(8, Math.min(bodyPart.clientX - 120, window.innerWidth - 248)), top: Math.max(8, bodyPart.clientY - 70) }} role="menu" aria-label={`${bodyPart.label}: what to change`}>
+            <strong>{bodyPart.label}</strong>
+            <div className="part-chooser-options">
+              {bodyPart.measures.map((measure) => (
+                <button
+                  key={measure}
+                  role="menuitem"
+                  className={measure === bodyFocus.measure ? 'is-active' : ''}
+                  onClick={() => {
+                    setBodyFocus({ measure, isCompact: true });
+                    setBodyPart({ ...bodyPart, isChoosing: false });
+                  }}
+                >
+                  {measureLabel(measure)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
       {partMenu && (() => {
         const character = characters.find((entry) => entry.id === partMenu.characterId);
         const controlName = CONTROL_FOR_BONE[partMenu.bone];
@@ -816,6 +874,11 @@ export function App() {
         onSelectControl={setSelectedControl}
         onUpdateCharacter={updateCharacter}
         onUpdateReference={updateReference}
+        isPhoneLayout={isPhoneLayout}
+        bodyMeasure={bodyFocus.measure}
+        isBodyCompact={bodyFocus.isCompact}
+        onFocusMeasure={(measure, isCompact) => setBodyFocus({ measure, isCompact })}
+        onClearBodyPart={() => setBodyPart(null)}
         onReplaceScene={(next, camera) => {
           changeScene(() => next, 'replace');
           setSceneVersion((version) => version + 1);
@@ -879,6 +942,8 @@ interface StageProps {
   onSelect: (id: string, control: string | null) => void;
   onPose: (id: string, pose: Pose, gestureKey: string) => void;
   onUpdateReference: (id: string, reference: ReferencePicture | undefined) => void;
+  // Set in the phone Body card: a tap on a body part picks what to change instead of posing it.
+  onTapPart: ((characterId: string, bone: string, clientX: number, clientY: number) => void) | null;
 }
 
 function Stage(props: StageProps) {
@@ -1151,7 +1216,8 @@ function Stage(props: StageProps) {
               pin.startsWith('hand') ? [`wrist_${pin.slice(-1)}`, ...['thumb', 'index', 'middle', 'ring', 'pinky'].flatMap((finger) => [1, 2, 3].map((joint) => `${finger}_${joint}_${pin.slice(-1)}`))] : [`ankle_${pin.slice(-1)}`, `toes_${pin.slice(-1)}`],
             )}
             isPencilOnly={props.isPencilOnly}
-            isLocked={character.isLocked === true || character.isHidden === true}
+            isLocked={character.isLocked === true || character.isHidden === true || (character.id === selected?.id && character.reference?.isAdjusting === true)}
+            onTapPart={props.onTapPart && ((bone, clientX, clientY) => props.onTapPart!(character.id, bone, clientX, clientY))}
             isPicking={props.isPicking}
             onPick={(object, point) => props.onPick(character.id, object, point)}
             profile={character.profile}
