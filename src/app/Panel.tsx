@@ -257,9 +257,10 @@ export function Panel(props: PanelProps) {
     if (data.format === 'poser.pose/1') {
       const posesAfter = keepBoth(myPoses, [data as PoseFile]);
       saveMyPoses(posesAfter);
-      const pose = posesAfter.length > myPoses.length ? posesAfter[posesAfter.length - 1] : (data as PoseFile);
+      const isNew = posesAfter.length > myPoses.length;
+      const pose = isNew ? posesAfter[posesAfter.length - 1] : (data as PoseFile);
       if (!selected) {
-        setMessage(`Added pose ${pose.name} to My poses`);
+        setMessage(isNew ? `Added pose ${pose.name} to My poses` : `${pose.name} is already in My poses`);
         return;
       }
       applyPose(pose);
@@ -401,12 +402,16 @@ export function Panel(props: PanelProps) {
       <header className="topbar">
         <div className="topbar-group">
           <div className="menu">
-            <button className="icon-button" onClick={() => {
+            <button
+              className="icon-button"
+              onClick={() => {
                 setIsMenuOpen(!isMenuOpen);
                 setIsExportChoicesOpen(false);
               }}
               aria-expanded={isMenuOpen}
-              aria-label="File menu" title="Reset, import, export">
+              aria-label="File menu"
+              title="Reset, import, export"
+            >
               <Icon name="menu" />
             </button>
             {isMenuOpen && (
@@ -421,10 +426,14 @@ export function Panel(props: PanelProps) {
                     <input type="file" accept=".json,application/json" onChange={openFile} hidden />
                   </label>
                   {/* Export only folds its choices open, so the menu stays up for the next tap. */}
-                  <button className="menu-group" onClick={(event) => {
+                  <button
+                    className="menu-group"
+                    onClick={(event) => {
                       event.stopPropagation();
                       setIsExportChoicesOpen(!isExportChoicesOpen);
-                    }} aria-expanded={isExportChoicesOpen}>
+                    }}
+                    aria-expanded={isExportChoicesOpen}
+                  >
                     Export
                     <Icon name={isExportChoicesOpen ? 'chevron-up' : 'chevron-down'} />
                   </button>
