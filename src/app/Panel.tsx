@@ -1122,9 +1122,10 @@ function Slider({ label, ends, isShowingValue = true, unit = '', min, max, step,
 }
 
 // An action in the card: an icon with a short word under it; the title says the whole thing and its key.
-function Tool({ icon, label, title, isActive = false, isDanger = false, onClick }: { icon: IconName; label: string; title: string; isActive?: boolean; isDanger?: boolean; onClick: () => void }) {
+// isActive is left out for plain actions and given (true or false) for on/off switches like pins.
+function Tool({ icon, label, title, isActive, isDanger = false, onClick }: { icon: IconName; label: string; title: string; isActive?: boolean; isDanger?: boolean; onClick: () => void }) {
   return (
-    <button className={`tool${isActive ? ' is-active' : ''}${isDanger ? ' danger' : ''}`} onClick={onClick} title={title} aria-pressed={isActive || undefined}>
+    <button className={`tool${isActive ? ' is-active' : ''}${isDanger ? ' danger' : ''}`} onClick={onClick} title={title} aria-pressed={isActive}>
       <Icon name={icon} />
       <span>{label}</span>
     </button>
