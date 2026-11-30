@@ -138,16 +138,16 @@ no wheel or middle button), so extra buttons and keys are only faster ways.
     saved as `hidden`). Focus (card button, F, double-click a row) frames the selected character or part, prop, or a
     light with the spot it shines at.
 19. ✅ Floor sitting: the hip turns flexion, abduction and rotation in order (not blended), hip external rotation
-    goes to 70°, hip flexion to 130° and the knee to 155° (passive ranges with the knee bent), so cross-legged and
-    kneeling poses fit. "Meditate" preset. "Pull sunk-in parts out" moves both legs when they cross into each
-    other and keeps each knee or elbow about where it was; touch moves the arm alone when it reaches and only then
-    bends the back.
+    goes to 80°, hip flexion to 130° and the knee to 155° (passive ranges with the knee bent), so cross-legged and
+    kneeling poses fit. "Meditate" preset (easy pose: shins stacked, each foot under the other knee, knees no
+    higher than the hips). "Pull sunk-in parts out" moves both legs when they cross into each other and keeps each
+    knee or elbow about where it was; touch moves the arm alone when it reaches and only then bends the back.
 
 ## Sources
 
 - Range of motion: https://www.physio-pedia.com/Range_of_Motion_Normative_Values, https://wikem.org/wiki/Joint_ROM_(Table)
   (ankle dorsiflexion uses the weight-bearing value, 35°, so squats and lunges are possible)
 - Cross-legged sitting (hip flexion ~88°, abduction ~29°, external rotation ~62° up to 82°):
-  https://pmc.ncbi.nlm.nih.gov/articles/PMC8276444 — hence hip flexion 130, external rotation 70, knee 155
+  https://pmc.ncbi.nlm.nih.gov/articles/PMC8276444 — hence hip flexion 130, external rotation 80, knee 155
 - Scapulohumeral rhythm: https://www.physio-pedia.com/Scapulohumeral_Rhythm, https://pmc.ncbi.nlm.nih.gov/articles/PMC3377910
 - OC heights and silhouettes: https://soul-collection.chairwhere.com/height-chart

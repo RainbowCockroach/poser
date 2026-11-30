@@ -79,7 +79,7 @@ const OVERLAP_TOLERANCE_METERS = 0.01;
 const TOUCH_GAP_METERS = 0.002;
 const SEPARATE_MARGIN_METERS = 0.005;
 const SOLVE_ROUNDS = 10;
-const KEEP_JOINT_WEIGHT = 0.2;
+const KEEP_JOINT_WEIGHT = 0.35;
 // Fingers and toes curl into each other and onto whatever the hand holds; the palm and foot already catch a limb going through the body.
 const IGNORED_BONES = /^(index|middle|ring|pinky|thumb)_|^toes_/;
 const SPINE_WEIGHT = 0.4;

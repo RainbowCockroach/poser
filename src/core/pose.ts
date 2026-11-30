@@ -146,7 +146,7 @@ const LEFT_AND_MIDLINE_CONTROLS: Record<string, Control> = {
     motions: {
       flexion: { axis: [-1, 0, 0], min: -20, max: 130, bones: [['hip_l', 1]] },
       abduction: { axis: [0, 0, 1], min: -30, max: 50, bones: [['hip_l', 1]] },
-      internal_rotation: { axis: [0, -1, 0], min: -70, max: 45, bones: [['hip_l', 1]] },
+      internal_rotation: { axis: [0, -1, 0], min: -80, max: 45, bones: [['hip_l', 1]] },
     },
   },
   knee_l: {

@@ -138,7 +138,8 @@ with the same meaning (abduction is always "away from the body").
 
 Tips: flexion and abduction on the shoulder blend (90 + 90 = horizontal, diagonal). The hip turns them in order
 instead (flexion, then abduction, then rotation about the raised thigh), like a clinical measurement: cross-legged
-is about `{ "flexion": 100, "abduction": 30, "internal_rotation": -65 }` with the knee at 150 (preset "Meditate"). Raising an
+is about `{ "flexion": 95, "abduction": 20, "internal_rotation": -75 }` per hip, the front shin at a 110 knee and the
+back one at 135 so they stack (preset "Meditate"). Raising an
 arm lifts the shoulder by itself, so don't add `elevation` for that. A character that sits or kneels
 needs `position[1]` lowered; in the app "Drop to floor" (Pose mode, key G) does it. Code that runs the core library
 can call `dropToFloor(rig, pose)` and `reach(rig, pose, goals, motions)` from `src/core/reach.ts`, and
