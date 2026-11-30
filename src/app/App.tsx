@@ -26,7 +26,8 @@ import { SceneLights } from './SceneLights';
 import { buildRig, normalizeProfile, type CharacterProfile } from '../core/rig';
 import { CONTROL_FOR_BONE, CONTROLS, copyLimbToOtherSide, forwardKinematics, mirrorPose, solvePose, type Pose } from '../core/pose';
 import { dropToFloor, type Pin } from '../core/reach';
-import { BODY_PARTS, findOverlaps, separate, touch, type TouchSide } from '../core/body';
+import { BODY_PARTS, findOverlaps, separate, type TouchSide } from '../core/body';
+import { touchOffThread } from './touchOffThread';
 import type { Object3D, Vector3 as ThreeVector3 } from 'three';
 import { DEFAULT_LIGHTS, normalizeLight, type SceneLight } from '../core/lights';
 import { partOfBone, pinOfBone, useDragPosing, type TouchTarget } from './useDragPosing';
@@ -178,7 +179,7 @@ export function App() {
       console.warn('Could not keep the scene in this browser:', error);
       if (hasWarnedAboutStorage.current) return;
       hasWarnedAboutStorage.current = true;
-      setTouchMessage('This browser would not keep the scene (private window or full storage); use "Save scene" to keep it.');
+      setTouchMessage('This browser would not keep the scene (private window or full storage); use Export > File to keep it.');
     }
   };
   const saveToBrowserSoon = () => {
@@ -288,27 +289,37 @@ export function App() {
   const selectedPins = selected ? (pins[selected.id] ?? []) : [];
   const latestCharacters = useRef(characters);
   latestCharacters.current = characters;
+  const latestTouchJob = useRef(0);
 
-  // A whole-body lean can take a second or more on a phone; the message shows before the page is busy.
+  // A whole-body lean can take a second or more on a phone, so it runs in a worker and the page keeps moving.
+  // Only the newest touch lands, and only on a character nobody posed while it was worked out.
   const touchOnDrop = (character: SceneCharacter, part: string, target: TouchTarget, side: TouchSide = 'nearest') => {
     if (part.startsWith('hand') && target.part.startsWith('hand') && target.characterId !== character.id) return holdHandsWith(character.id, target.characterId);
     const targetName = BODY_PARTS[target.part]?.label.toLowerCase() ?? target.part;
     console.log(`Touch on drop: ${character.profile.name} ${part} → ${target.part} (${target.bone})`);
     setTouchMessage(`Touching the ${targetName}…`);
-    setTimeout(() => {
-      const list = latestCharacters.current.map((entry) => (entry.id === character.id ? character : entry));
-      const posed = list.map((entry) => ({ name: entry.profile.name, rig: buildRig(entry.profile), pose: entry.pose }));
-      const index = list.findIndex((entry) => entry.id === character.id);
-      const targetIndex = list.findIndex((entry) => entry.id === target.characterId);
-      try {
-        const touched = touch(posed, index, part, targetIndex, target.part, side);
+    const list = latestCharacters.current.map((entry) => (entry.id === character.id ? character : entry));
+    const job = (latestTouchJob.current += 1);
+    const startedAt = performance.now();
+    touchOffThread({
+      characters: list.map((entry) => ({ name: entry.profile.name, profile: entry.profile, pose: entry.pose })),
+      index: list.findIndex((entry) => entry.id === character.id),
+      part,
+      targetIndex: list.findIndex((entry) => entry.id === target.characterId),
+      targetPart: target.part,
+      side,
+    })
+      .then((touched) => {
+        if (job !== latestTouchJob.current) return;
+        console.log(`Touch worked out in ${Math.round(performance.now() - startedAt)} ms`);
+        if (latestCharacters.current.find((entry) => entry.id === character.id)?.pose !== character.pose) return setTouchMessage(`${character.profile.name} moved while the touch was worked out; try it again.`);
         updateCharacter(character.id, { pose: touched.pose }, 'touch');
         const gap = Math.round(Math.abs(touched.gapMeters) * 100);
         setTouchMessage(gap < 1 ? '' : `Got within ${gap} cm of the ${targetName}; the joints can't reach further.`);
-      } catch (error) {
-        setTouchMessage((error as Error).message);
-      }
-    }, 30);
+      })
+      .catch((error: Error) => {
+        if (job === latestTouchJob.current) setTouchMessage(error.message);
+      });
   };
 
   useEffect(() => {

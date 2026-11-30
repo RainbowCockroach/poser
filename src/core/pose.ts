@@ -181,6 +181,18 @@ export const CONTROL_FOR_BONE: Record<string, string> = Object.fromEntries(
     .reverse(),
 );
 
+// solvePose runs tens of thousands of times per touch or hold, so each motion's unit axis is worked out once here.
+const CONTROLS_IN_SOLVE_ORDER = Object.entries(CONTROLS).map(([controlName, control]) => ({
+  controlName,
+  isInOrder: control.isInOrder === true,
+  motions: Object.entries(control.motions).map(([motionName, motion]) => {
+    const axis = new Vector3(...motion.axis).normalize();
+    return { motionName, motion, axis, isTwist: Math.abs(axis.y) === 1 };
+  }),
+}));
+// Keyed by a rig bone's own restRotationDegrees array, which never changes once the rig is built.
+const REST_ROTATIONS = new WeakMap<Vec3, Quaternion>();
+
 const ARM_CONTROLS = ['shoulder_girdle', 'shoulder', 'elbow', 'wrist', 'thumb', 'index', 'middle', 'ring', 'pinky'];
 const LEG_CONTROLS = ['hip', 'knee', 'ankle', 'toes'];
 const ARM_LIFT_BEFORE_GIRDLE_MOVES = 30;
@@ -194,18 +206,16 @@ export function solvePose(pose: Pose, options: { ignoreLimits?: boolean } = {}):
   const twistDegrees: Record<string, number> = {};
   const inOrder: Record<string, Quaternion> = {};
 
-  for (const [controlName, control] of Object.entries(CONTROLS)) {
+  for (const { controlName, isInOrder, motions } of CONTROLS_IN_SOLVE_ORDER) {
     const angles = pose.joints?.[controlName];
     if (!angles) continue;
 
-    for (const [motionName, motion] of Object.entries(control.motions)) {
+    for (const { motionName, motion, axis, isTwist } of motions) {
       const requested = angles[motionName];
       if (!requested) continue;
       const degrees = options.ignoreLimits ? requested : Math.min(motion.max, Math.max(motion.min, requested));
-      const axis = new Vector3(...motion.axis).normalize();
-      const isTwist = Math.abs(axis.y) === 1;
       for (const [bone, share] of motion.bones) {
-        if (control.isInOrder) {
+        if (isInOrder) {
           inOrder[bone] = (inOrder[bone] ?? new Quaternion()).multiply(new Quaternion().setFromAxisAngle(axis, (degrees * share * Math.PI) / 180));
           continue;
         }
@@ -313,8 +323,12 @@ export function copyLimbToOtherSide(pose: Pose, controlName: string): Pose {
 
 export function restRotation(degrees: Vec3 | undefined): Quaternion {
   if (!degrees) return new Quaternion();
+  const cached = REST_ROTATIONS.get(degrees);
+  if (cached) return cached.clone();
   const toRadians = Math.PI / 180;
-  return new Quaternion().setFromEuler(new Euler(degrees[0] * toRadians, degrees[1] * toRadians, degrees[2] * toRadians, 'XYZ'));
+  const rotation = new Quaternion().setFromEuler(new Euler(degrees[0] * toRadians, degrees[1] * toRadians, degrees[2] * toRadians, 'XYZ'));
+  REST_ROTATIONS.set(degrees, rotation);
+  return rotation.clone();
 }
 // #endregion
 

@@ -59,18 +59,34 @@ export function reach(rig: Rig, pose: Pose, goals: ReachGoal[], motions: ReachMo
   const goalWeights = goals.flatMap((goal) => [goal.weight ?? 1, goal.weight ?? 1, goal.weight ?? 1]);
   const targets = goals.flatMap((goal) => goal.target).map((value, row) => value * goalWeights[row]);
 
+  const motionsByControl = new Map<string, { motion: string; index: number }[]>();
+  motions.forEach(({ control, motion }, index) => motionsByControl.set(control, [...(motionsByControl.get(control) ?? []), { motion, index }]));
   const withAngles = (values: number[]): Pose => {
     const joints = { ...pose.joints };
-    motions.forEach(({ control, motion }, index) => {
-      joints[control] = { ...joints[control], [motion]: values[index] };
-    });
+    for (const [control, controlMotions] of motionsByControl) {
+      const controlAngles = { ...joints[control] };
+      for (const { motion, index } of controlMotions) controlAngles[motion] = values[index];
+      joints[control] = controlAngles;
+    }
     return { ...pose, joints };
   };
+
+  // A goal moves only with the bones it hangs from, so the probes skip the rest of the body (the fingers are half of it).
+  const parentOf = new Map(rig.bones.map((bone) => [bone.name, bone.parent]));
+  const chainBones = new Set<string>();
+  for (const goal of goals) {
+    for (let bone: string | null | undefined = goal.bone; bone && !chainBones.has(bone); bone = parentOf.get(bone)) chainBones.add(bone);
+  }
+  const chainRig: Rig = { ...rig, bones: rig.bones.filter((bone) => chainBones.has(bone.name)) };
+  const goalPoints = goals.map((goal) => new Vector3(...goal.point));
   const effectorPositions = (values: number[]): number[] => {
-    const world = forwardKinematics(rig, solvePose(withAngles(values)));
-    return goals
-      .flatMap((goal) => new Vector3(...goal.point).applyQuaternion(world[goal.bone].quaternion).add(world[goal.bone].position).toArray())
-      .map((value, row) => value * goalWeights[row]);
+    const world = forwardKinematics(chainRig, solvePose(withAngles(values)));
+    const positions: number[] = [];
+    goals.forEach((goal, index) => {
+      const point = goalPoints[index].clone().applyQuaternion(world[goal.bone].quaternion).add(world[goal.bone].position);
+      positions.push(point.x * goalWeights[positions.length], point.y * goalWeights[positions.length + 1], point.z * goalWeights[positions.length + 2]);
+    });
+    return positions;
   };
   const errorOf = (positions: number[]) => targets.map((target, index) => target - positions[index]);
   const sizeOf = (vector: number[]) => Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));

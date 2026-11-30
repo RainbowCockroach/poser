@@ -1,7 +1,7 @@
 # Working with Poser as an AI agent
 
 Poser scenes and characters are plain JSON. Edit them by hand, or with the `poser` CLI / MCP server below,
-then look at the result with `render` (or open the file in the app: `npm run dev`, "Open file").
+then look at the result with `render` (or open the file in the app: `npm run dev`, "Import" in the ☰ menu).
 
 ## CLI and MCP server
 

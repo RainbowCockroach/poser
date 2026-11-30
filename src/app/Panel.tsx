@@ -4,8 +4,8 @@
  * Pose mode shows only the selected body part; with none selected it shows whole-pose actions. Exact numbers,
  * the body part list and placing by numbers sit behind "More".
  * Joint sliders only allow the range a real body can do (limits live in core/pose.ts); labels are in labels.ts.
- * "My poses" and "My characters" are kept in this browser (localStorage); download one to share it. "Back up
- * everything" puts the scene and both lists in one "poser.backup/1" file, and opening that file brings them all back.
+ * "My poses" and "My characters" are kept in this browser (localStorage); download one to share it. Export > File
+ * puts the scene and both lists in one "poser.backup/1" file, and Import brings them all back.
  */
 
 // #region Setup
@@ -154,6 +154,7 @@ export function Panel(props: PanelProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isLayersOpen, setIsLayersOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isExportChoicesOpen, setIsExportChoicesOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [sharedLink, setSharedLink] = useState('');
   const [isShowingMore, setIsShowingMore] = useState(() => {
@@ -303,11 +304,11 @@ export function Panel(props: PanelProps) {
     try {
       link = shareLink(location.href, kind, await packForLink(data));
     } catch {
-      setMessage('This browser is too old to make share links; use "Save scene" and send the file');
+      setMessage('This browser is too old to make share links; use Export > File and send the file');
       return;
     }
     if (link.length > MAX_SHARE_LINK_LENGTH) {
-      setMessage(`This ${kind} is too big for a link (${link.length} characters); use "Save scene" and send the file`);
+      setMessage(`This ${kind} is too big for a link (${link.length} characters); use Export > File and send the file`);
       return;
     }
     // Phones get their share sheet (Discord, Messages…); computers get the clipboard.
@@ -338,9 +339,9 @@ export function Panel(props: PanelProps) {
     URL.revokeObjectURL(link.href);
   };
 
-  const backUp = () => {
+  const exportFile = () => {
     const backup: BackupFile = { format: 'poser.backup/1', scene: sceneFile(), poses: myPoses, characters: myCharacters };
-    download(backup, `poser-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    download(backup, `poser-${new Date().toISOString().slice(0, 10)}.json`);
   };
 
   const startNewScene = () => {
@@ -395,7 +396,12 @@ export function Panel(props: PanelProps) {
       <header className="topbar">
         <div className="topbar-group">
           <div className="menu">
-            <button className="icon-button" onClick={() => setIsMenuOpen(!isMenuOpen)} aria-expanded={isMenuOpen} aria-label="File menu" title="Open, save, share">
+            <button className="icon-button" onClick={() => {
+                setIsMenuOpen(!isMenuOpen);
+                setIsExportChoicesOpen(false);
+              }}
+              aria-expanded={isMenuOpen}
+              aria-label="File menu" title="Reset, import, export">
               <Icon name="menu" />
             </button>
             {isMenuOpen && (
@@ -405,19 +411,31 @@ export function Panel(props: PanelProps) {
                   <button onClick={startNewScene} title="Start over with the sample characters (undo brings this scene back)">
                     Reset
                   </button>
-                  <label className="button" title="A scene, character, pose or backup file">
-                    Open file…
+                  <label className="button" title="Open an exported file, or a scene, character or pose file">
+                    Import…
                     <input type="file" accept=".json,application/json" onChange={openFile} hidden />
                   </label>
-                  <button onClick={() => download(sceneFile(), 'scene.scene.json')}>Save scene</button>
-                  <button onClick={() => share('scene', sceneFile(), 'this scene')} title="Copy or send a link that opens this scene, characters and poses included">
-                    Share link
+                  {/* Export only folds its choices open, so the menu stays up for the next tap. */}
+                  <button className="menu-group" onClick={(event) => {
+                      event.stopPropagation();
+                      setIsExportChoicesOpen(!isExportChoicesOpen);
+                    }} aria-expanded={isExportChoicesOpen}>
+                    Export
+                    <Icon name={isExportChoicesOpen ? 'chevron-up' : 'chevron-down'} />
                   </button>
-                  <button onClick={() => setIsExportOpen(true)}>Save image…</button>
-                  <hr />
-                  <button onClick={backUp} title="One file with this scene, My poses and My characters; open it to bring them back, here or in another browser">
-                    Back up everything
-                  </button>
+                  {isExportChoicesOpen && (
+                    <>
+                      <button className="menu-sub" onClick={() => share('scene', sceneFile(), 'this scene')} title="Copy or send a link that opens this scene">
+                        Link
+                      </button>
+                      <button className="menu-sub" onClick={exportFile} title="One file with this scene, My poses and My characters; Import brings them all back, here or in another browser">
+                        File
+                      </button>
+                      <button className="menu-sub" onClick={() => setIsExportOpen(true)} title="A PNG picture of the current view">
+                        Image…
+                      </button>
+                    </>
+                  )}
                 </div>
               </>
             )}
@@ -540,9 +558,9 @@ export function Panel(props: PanelProps) {
 
       {isExportOpen && (
         <div className="dialog-backdrop" onClick={() => setIsExportOpen(false)}>
-          <div className="dialog" role="dialog" aria-label="Save image" onClick={(event) => event.stopPropagation()}>
+          <div className="dialog" role="dialog" aria-label="Export image" onClick={(event) => event.stopPropagation()}>
             <header>
-              <strong>Save image</strong>
+              <strong>Export image</strong>
               <button className="icon-button" onClick={() => setIsExportOpen(false)} aria-label="Close" title="Close">
                 <Icon name="close" />
               </button>

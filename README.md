@@ -12,15 +12,14 @@ npm run build   # static site in dist/, ready for GitHub Pages
 npm run poser -- help   # CLI for agents: render, touch, check, pose (see AGENTS.md)
 ```
 
-- Characters: `characters/*.oc.json` load at startup. Share them, or open one with "Open file".
-- Scenes: "Save scene" writes a `.scene.json` that includes its characters. The scene and the camera are also kept
-  in the browser as you work, so a reload or a later visit opens where you left off; "Reset" starts over
-  (undo brings the old one back). "Back up everything" writes one file with the scene, My poses and My characters;
-  opening it (here or in another browser) brings them all back.
+- Characters: `characters/*.oc.json` load at startup. Share them, or open one with "Import".
+- Scenes: the scene and the camera are kept in the browser as you work, so a reload or a later visit opens where
+  you left off; "Reset" starts over (undo brings the old one back). Export > File writes one file with the scene,
+  My poses and My characters; "Import" brings them all back, here or in another browser.
 - My characters: "Save to My characters" (Body) keeps a character in the browser; add it again from "Add".
-- Share link: one link opens the whole scene (or one character, from Body) on a friend's phone or computer.
+- Export > Link: one link opens the whole scene (or one character, from Body) on a friend's phone or computer.
   Everything is inside the link after `#`, so nothing is uploaded.
-- Layout: the ☰ menu opens, saves and shares. The objects list on the left (on phones a sheet opened from the
+- Layout: the ☰ menu resets, imports and exports. The objects list on the left (on phones a sheet opened from the
   layers button or the card's title) has the scene, the camera and every character, prop and light, each with
   show/hide, lock and remove; "Add" adds any of them. Actions are icon buttons with a short word under each. The card
   on the right shows what the selected object can do (a character has Pose, Library and Body tabs).
@@ -50,7 +49,7 @@ npm run poser -- help   # CLI for agents: render, touch, check, pose (see AGENTS
 - Props: chair, stool, box, step, wall and table; drag them around, sit or stand on them.
 - Camera: pick a lens (wide 24 mm to portrait 85 mm; the characters keep their size) and save views to come back to.
 - Lights: presets or your own sun, spot, lamp and ambient lights with shadows; saved in the scene.
-- Save image: PNG of the current view, up to 4× sharper, optionally with a transparent background.
+- Export > Image: PNG of the current view, up to 4× sharper, optionally with a transparent background.
 - Agents: `node src/cli/poser.ts` renders scenes to PNG and edits them; also an MCP server (`.mcp.json`).
 - Deploy: pushing to `main` tests, builds and publishes to GitHub Pages (`.github/workflows/pages.yml`).
 - Spec and roadmap: `docs/SPEC.md`. For AI agents: `AGENTS.md`.

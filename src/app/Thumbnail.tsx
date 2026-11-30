@@ -1,6 +1,6 @@
 /*
  * Picture tiles for poses, hand shapes, lenses and light presets, drawn on the selected character's own body.
- * Pictures come from a worker (thumbnails.worker.ts) one at a time and are cached by what they show, so a tile
+ * Pictures come from a few workers (thumbnails.worker.ts), one picture each at a time, and are cached by what they show, so a tile
  * that scrolls back or a card that reopens shows its picture at once. While a new picture is drawn (say after a
  * body slider moved) the old one stays. Without workers a tile is just its label.
  */
@@ -31,10 +31,14 @@ const MAX_CACHED_PICTURES = 300;
 
 const cache = new Map<string, string>();
 const waiting = new Map<string, Set<(url: string) => void>>();
+// Each picture takes about 70 ms on a laptop and several times that on a phone; a card of poses fills this many at once.
+// One core is left for the page.
+const WORKER_COUNT = Math.max(1, Math.min(4, (navigator.hardwareConcurrency ?? 2) - 1));
 const queue: { key: string; request: ThumbnailRequest }[] = [];
-let worker: Worker | null = null;
+const drawing = new Set<string>();
+const idleWorkers: Worker[] = [];
+let startedWorkers = 0;
 let isWorkerBroken = false;
-let isDrawing = false;
 // #endregion
 
 // #region Main flow
@@ -52,7 +56,7 @@ export function useThumbnail(request: ThumbnailRequest | null): string | null {
     const listeners = waiting.get(key) ?? new Set();
     listeners.add(setUrl);
     waiting.set(key, listeners);
-    if (!queue.some((entry) => entry.key === key)) queue.push({ key, request });
+    if (!drawing.has(key) && !queue.some((entry) => entry.key === key)) queue.push({ key, request });
     drawNext();
     return () => {
       listeners.delete(setUrl);
@@ -87,35 +91,45 @@ export function Tile({ label, request, isActive = false, title, onClick }: TileP
 
 // #region Helpers
 function drawNext() {
-  if (isDrawing || isWorkerBroken || queue.length === 0) return;
-  if (!worker) {
-    try {
-      worker = new Worker(new URL('./thumbnails.worker.ts', import.meta.url), { type: 'module' });
-    } catch (error) {
-      console.warn('Thumbnails are off: this browser cannot start the drawing worker', error);
-      isWorkerBroken = true;
-      return;
-    }
-    worker.onmessage = (event: MessageEvent<{ key: string; width: number; height: number; rgba: Uint8Array }>) => {
-      const { key, width, height, rgba } = event.data;
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      canvas.getContext('2d')?.putImageData(new ImageData(Uint8ClampedArray.from(rgba), width, height), 0, 0);
-      const url = canvas.toDataURL('image/png');
-      if (cache.size >= MAX_CACHED_PICTURES) cache.delete(cache.keys().next().value!);
-      cache.set(key, url);
-      for (const listener of waiting.get(key) ?? []) listener(url);
-      waiting.delete(key);
-      isDrawing = false;
-      drawNext();
-    };
-    worker.onerror = (error) => {
-      console.warn('Thumbnails are off: the drawing worker failed', error.message);
-      isWorkerBroken = true;
-    };
+  while (!isWorkerBroken && queue.length > 0) {
+    if (idleWorkers.length === 0 && startedWorkers < WORKER_COUNT) startWorker();
+    const worker = idleWorkers.pop();
+    if (!worker) return;
+    const next = queue.shift()!;
+    drawing.add(next.key);
+    worker.postMessage(next);
   }
-  isDrawing = true;
-  worker.postMessage(queue.shift());
+}
+
+function startWorker() {
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./thumbnails.worker.ts', import.meta.url), { type: 'module' });
+  } catch (error) {
+    console.warn('Thumbnails are off: this browser cannot start the drawing worker', error);
+    isWorkerBroken = true;
+    return;
+  }
+  startedWorkers += 1;
+  worker.onmessage = (event: MessageEvent<{ key: string; width: number; height: number; rgba: Uint8Array<ArrayBuffer> }>) => {
+    const { key, width, height, rgba } = event.data;
+    drawing.delete(key);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), width, height), 0, 0);
+    const url = canvas.toDataURL('image/png');
+    if (cache.size >= MAX_CACHED_PICTURES) cache.delete(cache.keys().next().value!);
+    cache.set(key, url);
+    for (const listener of waiting.get(key) ?? []) listener(url);
+    waiting.delete(key);
+    idleWorkers.push(worker);
+    drawNext();
+  };
+  worker.onerror = (error) => {
+    console.warn('Thumbnails are off: the drawing worker failed', error.message);
+    isWorkerBroken = true;
+  };
+  idleWorkers.push(worker);
 }
 // #endregion

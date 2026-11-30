@@ -147,8 +147,9 @@ no wheel or middle button), so extra buttons and keys are only faster ways.
     looks only apply on devices with a real mouse, so a tapped button doesn't stay outlined on a phone.
 21. ✅ Keeps your work: the scene and camera are written to localStorage half a second after each change (and when
     the tab is hidden) and opened on the next visit. "Reset" goes back to the sample characters as one undo step.
-    "My characters" sit next to "My poses"; "Back up everything" exports both lists and the scene as
-    `poser.backup/1`, and "Open file" imports it (same names are replaced by the backup's copy).
+    "My characters" sit next to "My poses"; the ☰ menu is Reset, Import and Export (Link, File,
+    Image); Export > File writes both lists and the scene as `poser.backup/1`, and Import opens it (same names are
+    replaced by the file's copy) as well as plain scene, character and pose files.
 
 ## Sources
 
