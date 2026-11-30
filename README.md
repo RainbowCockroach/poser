@@ -16,8 +16,9 @@ npm run poser -- help   # CLI for agents: render, touch, check, pose (see AGENTS
 - Scenes: "Save scene" writes a `.scene.json` that includes its characters.
 - Share link: one link opens the whole scene (or one character, from Body) on a friend's phone or computer.
   Everything is inside the link after `#`, so nothing is uploaded.
-- Layout: the ☰ menu opens, saves and shares. The objects list on the left (a strip at the bottom on phones) has
-  the scene, the camera and every character, prop and light, each with a lock; "+ Add" adds any of them. The card
+- Layout: the ☰ menu opens, saves and shares. The objects list on the left (on phones a sheet opened from the
+  layers button or the card's title) has the scene, the camera and every character, prop and light, each with
+  show/hide, lock and remove; "Add" adds any of them. Actions are icon buttons with a short word under each. The card
   on the right shows what the selected object can do (a character has Pose, Library and Body tabs).
 - Posing: drag a body part to bend it; drag a hand or foot to move the whole limb; drag the hips to move
   the character ("Pin feet" keeps the feet planted). Undo with Ctrl/Cmd+Z.

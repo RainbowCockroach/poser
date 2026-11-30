@@ -1,6 +1,6 @@
 /*
- * Everything on top of the stage: the top bar (file menu, characters, undo), the five modes (a rail on the left,
- * a tab bar on phones) and the card for the current mode (on the right, a bottom sheet on phones).
+ * Everything on top of the stage: the top bar (file menu, objects list on phones, undo), the objects list and the
+ * card for the selected object (on the right, a bottom sheet on phones). Card actions are icon tools (Tool, below).
  * Pose mode shows only the selected body part; with none selected it shows whole-pose actions. Exact numbers,
  * the body part list and placing by numbers sit behind "More".
  * Joint sliders only allow the range a real body can do (limits live in core/pose.ts); labels are in labels.ts.
@@ -18,9 +18,9 @@ import { DEFAULT_LIGHTS, LIGHT_PRESETS, MAX_INTENSITY, newLight, normalizeLight,
 import { newProp, normalizeProp, PROP_KINDS, propBoxes, MAX_PROP_SIZE, MIN_PROP_SIZE, type PropKind } from '../core/props';
 import type { PropEntry } from './Props';
 import { motionWords, partName } from './labels';
-import { LockIcon, Outliner, type ObjectRef } from './Outliner';
+import { Outliner, type ObjectRef } from './Outliner';
+import { Icon, type IconName } from './Icon';
 import { THUMBNAIL_PIXELS, Tile, type ThumbnailRequest } from './Thumbnail';
-import { Guide } from './Guide';
 import { LENS_PRESETS, MAX_LENS_MM, MIN_LENS_MM, normalizeView, type CameraView } from '../core/camera';
 import { partForControl, DEFAULT_BACKGROUND, newCharacterId, newLightId, newPropId, type ExportRequest, type LightEntry, type SceneCharacter, type SceneFile, type SceneState } from './App';
 // #endregion
@@ -143,6 +143,7 @@ interface PanelProps {
 export function Panel(props: PanelProps) {
   const { characters, selected, selectedControl, mode } = props;
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isLayersOpen, setIsLayersOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [sharedLink, setSharedLink] = useState('');
@@ -366,8 +367,8 @@ export function Panel(props: PanelProps) {
       <header className="topbar">
         <div className="topbar-group">
           <div className="menu">
-            <button onClick={() => setIsMenuOpen(!isMenuOpen)} aria-expanded={isMenuOpen} aria-label="File menu" title="Open, save, share">
-              ☰
+            <button className="icon-button" onClick={() => setIsMenuOpen(!isMenuOpen)} aria-expanded={isMenuOpen} aria-label="File menu" title="Open, save, share">
+              <Icon name="menu" />
             </button>
             {isMenuOpen && (
               <>
@@ -386,6 +387,9 @@ export function Panel(props: PanelProps) {
               </>
             )}
           </div>
+          <button className="icon-button layers-button" onClick={() => setIsLayersOpen(true)} aria-label="Objects list" title="Characters, props and lights">
+            <Icon name="layers" />
+          </button>
         </div>
         <div className="topbar-group">
           {props.isFrontView && (
@@ -393,14 +397,14 @@ export function Panel(props: PanelProps) {
               Back to 3D
             </button>
           )}
-          <button onClick={() => props.onTravel('undo')} disabled={!props.canUndo} title="Undo (Ctrl/Cmd Z)" aria-label="Undo">
-            ↶
+          <button className="icon-button" onClick={() => props.onTravel('undo')} disabled={!props.canUndo} title="Undo (Ctrl/Cmd Z)" aria-label="Undo">
+            <Icon name="undo" />
           </button>
-          <button onClick={() => props.onTravel('redo')} disabled={!props.canRedo} title="Redo (Ctrl/Cmd Shift Z)" aria-label="Redo">
-            ↷
+          <button className="icon-button" onClick={() => props.onTravel('redo')} disabled={!props.canRedo} title="Redo (Ctrl/Cmd Shift Z)" aria-label="Redo">
+            <Icon name="redo" />
           </button>
-          <button onClick={props.onOpenHelp} title="Mouse, touch and keyboard shortcuts (?)" aria-label="Shortcuts">
-            ?
+          <button className="icon-button" onClick={props.onOpenHelp} title="Mouse, touch and keyboard shortcuts (?)" aria-label="Shortcuts">
+            <Icon name="help" />
           </button>
         </div>
       </header>
@@ -426,9 +430,13 @@ export function Panel(props: PanelProps) {
         onSelect={(object) => {
           props.onSelectObject(object);
           props.onFoldCard(false);
+          setIsLayersOpen(false);
         }}
         onToggleLock={props.onToggleLock}
         onToggleHidden={props.onToggleHidden}
+        onRemove={props.onRemoveObject}
+        isOpen={isLayersOpen}
+        onClose={() => setIsLayersOpen(false)}
         onFocus={(object) => {
           props.onSelectObject(object);
           props.onFocusObject(object);
@@ -440,18 +448,21 @@ export function Panel(props: PanelProps) {
 
       <aside className={props.isCardFolded ? 'card is-collapsed' : 'card'} aria-label={cardTitle}>
         <header className="card-header">
-          <strong>{cardTitle}</strong>
+          {/* On phones the title opens the objects list, to switch to another character without finding it on the stage. */}
+          <button className="card-title" onClick={() => setIsLayersOpen(true)} aria-label={`${cardTitle}: pick another object`}>
+            <strong>{cardTitle}</strong>
+            <Icon name="chevron-down" />
+          </button>
           {mode !== 'scene' && (
-            <button className="card-focus" onClick={() => props.onFocusObject(selectedObject)} title="Bring it to the middle of the view (key F; double-click its row)">
-              Focus
+            <button className="icon-button card-focus" onClick={() => props.onFocusObject(selectedObject)} aria-label="Focus" title="Bring it to the middle of the view (key F; double-click its row)">
+              <Icon name="focus" />
             </button>
           )}
-          <button className="card-toggle" onClick={() => props.onFoldCard(!props.isCardFolded)} aria-label={props.isCardFolded ? 'Show the card' : 'Fold the card away'}>
-            {props.isCardFolded ? '▴' : '▾'}
+          <button className="icon-button card-toggle" onClick={() => props.onFoldCard(!props.isCardFolded)} aria-label={props.isCardFolded ? 'Show the card' : 'Fold the card away'} title={props.isCardFolded ? 'Show the card' : 'Fold the card away'}>
+            <Icon name={props.isCardFolded ? 'chevron-up' : 'chevron-down'} />
           </button>
         </header>
         <div className="card-body">
-          <Guide />
           {isCharacterMode && selected && !selected.isLocked && (
             <div className="card-tabs" role="tablist">
               {CHARACTER_TABS.map((tab) => (
@@ -484,7 +495,9 @@ export function Panel(props: PanelProps) {
           <div className="dialog" role="dialog" aria-label="Save image" onClick={(event) => event.stopPropagation()}>
             <header>
               <strong>Save image</strong>
-              <button onClick={() => setIsExportOpen(false)}>Close</button>
+              <button className="icon-button" onClick={() => setIsExportOpen(false)} aria-label="Close" title="Close">
+                <Icon name="close" />
+              </button>
             </header>
             <ImageExport
               onExport={(request) => {
@@ -552,79 +565,54 @@ function PoseCard(props: PoseCardProps) {
               </div>
             </>
           )}
-          <div className="row">
-            <button
+          <div className="tools">
+            <Tool
+              icon="reset"
+              label="Reset"
+              title="Reset this part (key R)"
               onClick={() => {
                 const { [selectedControl]: _removed, ...rest } = joints;
                 setPose({ joints: rest });
               }}
-              title="Key R"
-            >
-              Reset this part
-            </button>
-            {side && (
-              <button onClick={() => setPose(copyLimbToOtherSide(pose, selectedControl))} title="Key M">
-                Copy this {isLegPart ? 'leg' : 'arm'} to the other side
-              </button>
-            )}
+            />
+            {side && <Tool icon="copy" label={`Copy ${isLegPart ? 'leg' : 'arm'}`} title={`Copy this ${isLegPart ? 'leg' : 'arm'} to the other side (key M)`} onClick={() => setPose(copyLimbToOtherSide(pose, selectedControl))} />}
             {pin && (
-              <button className={props.pins.includes(pin) ? 'is-active' : ''} aria-pressed={props.pins.includes(pin)} onClick={() => props.onTogglePin(pin)} title="A pinned hand or foot stays where it is while the rest of the body moves (key P)">
-                {props.pins.includes(pin) ? `${pinWord} pinned` : `Pin this ${pinWord.toLowerCase()}`}
-              </button>
+              <Tool
+                icon="pin"
+                label={props.pins.includes(pin) ? 'Pinned' : `Pin ${pinWord.toLowerCase()}`}
+                title="A pinned hand or foot stays where it is while the rest of the body moves (key P)"
+                isActive={props.pins.includes(pin)}
+                onClick={() => props.onTogglePin(pin)}
+              />
             )}
-            {selectedControl === 'pelvis' && (
-              <button className={props.isPinFeet ? 'is-active' : ''} aria-pressed={props.isPinFeet} onClick={props.onTogglePinFeet} title="When on, dragging the hips bends the legs and keeps the feet where they are (key P)">
-                {props.isPinFeet ? 'Feet pinned' : 'Pin feet'}
-              </button>
-            )}
-            <button onClick={() => onSelectControl(null)} title="Key Esc">
-              Done
-            </button>
-          </div>
-          <div className="row">
-            <button onClick={() => props.onStartTouch(partForControl(selectedControl))} title="Pick what this part should touch, from a list or by clicking it">
-              Touch…
-            </button>
+            {selectedControl === 'pelvis' && <Tool icon="pin" label={props.isPinFeet ? 'Feet pinned' : 'Pin feet'} title="When on, dragging the hips bends the legs and keeps the feet where they are (key P)" isActive={props.isPinFeet} onClick={props.onTogglePinFeet} />}
+            <Tool icon="touch" label="Touch…" title="Pick what this part should touch, from a list or by clicking it" onClick={() => props.onStartTouch(partForControl(selectedControl))} />
+            <Tool icon="check" label="Done" title="Back to the whole body (key Esc)" onClick={() => onSelectControl(null)} />
           </div>
         </>
       ) : (
         <>
           <p className="hint card-hint">Drag any body part to pose it. Drag a ring to twist or turn. Right-click or hold a part for more.</p>
-          <div className="row">
-            <button onClick={() => setPose({ joints: joints.pelvis?.turn ? { pelvis: { turn: joints.pelvis.turn } } : {} })} title="Key Shift R">
-              Reset pose
-            </button>
-            <button onClick={() => setPose(mirrorPose(pose, 'flip'))} title="Swap left and right (key X)">
-              Flip
-            </button>
-            <button onClick={() => setPose(dropToFloor(buildRig(profile), pose, props.sceneProps.filter((prop) => !prop.isHidden).flatMap(propBoxes)))} title="Move up or down until the lowest body part touches the floor, or a seat or step just under it (key G)">
-              Drop to floor
-            </button>
-            <button className={props.isPinFeet ? 'is-active' : ''} aria-pressed={props.isPinFeet} onClick={props.onTogglePinFeet} title="When on, dragging the hips bends the legs and keeps the feet where they are (key P)">
-              {props.isPinFeet ? 'Feet pinned' : 'Pin feet'}
-            </button>
-            <button onClick={props.onFixOverlaps} title="Bend arms and legs out of any body they sink into">
-              Pull sunk-in parts out
-            </button>
-          </div>
-          <div className="row">
-            <button onClick={() => props.onToggleLock({ kind: 'character', id: selected.id })} title="A locked character can't be clicked or moved until you unlock it in the list (key L)">
-              Lock {profile.name}
-            </button>
-            <button className="danger" onClick={() => props.onRemoveCharacter(selected.id)} title="Key Delete; undo brings it back">
-              Remove {profile.name}
-            </button>
+          <div className="tools">
+            <Tool icon="reset" label="Reset" title="Reset the whole pose (key Shift R)" onClick={() => setPose({ joints: joints.pelvis?.turn ? { pelvis: { turn: joints.pelvis.turn } } : {} })} />
+            <Tool icon="flip" label="Flip" title="Swap left and right (key X)" onClick={() => setPose(mirrorPose(pose, 'flip'))} />
+            <Tool
+              icon="floor"
+              label="To floor"
+              title="Move up or down until the lowest body part touches the floor, or a seat or step just under it (key G)"
+              onClick={() => setPose(dropToFloor(buildRig(profile), pose, props.sceneProps.filter((prop) => !prop.isHidden).flatMap(propBoxes)))}
+            />
+            <Tool icon="pin" label={props.isPinFeet ? 'Feet pinned' : 'Pin feet'} title="When on, dragging the hips bends the legs and keeps the feet where they are (key P)" isActive={props.isPinFeet} onClick={props.onTogglePinFeet} />
+            <Tool icon="unsink" label="Pull out" title="Pull sunk-in parts out: bend arms and legs out of any body they sink into" onClick={props.onFixOverlaps} />
+            <Tool icon="touch" label="Touch…" title="Put one body part on another, of this character or someone else" onClick={() => props.onStartTouch('hand_r')} />
+            <Tool icon="lock" label="Lock" title="A locked character can't be clicked or moved until you unlock it in the list (key L)" onClick={() => props.onToggleLock({ kind: 'character', id: selected.id })} />
+            <Tool icon="trash" label="Remove" title="Remove this character (key Delete; undo brings it back)" isDanger onClick={() => props.onRemoveCharacter(selected.id)} />
           </div>
           <h3>Both hands</h3>
           <div className="tiles">
             {Object.entries(HAND_SHAPES).map(([name, shape]) => (
               <Tile key={name} label={shape.label} request={handPicture(profile, name)} onClick={() => setPose(applyHandShape(pose, 'both', name))} />
             ))}
-          </div>
-          <div className="row">
-            <button onClick={() => props.onStartTouch('hand_r')} title="Put one body part on another, of this character or someone else">
-              Touch…
-            </button>
           </div>
         </>
       )}
@@ -707,7 +695,7 @@ function LibraryCard({ selected, onUpdateCharacter, myPoses, onApplyPose, onSave
           <span key={file.name} className="tile-with-remove">
             <Tile label={file.name} request={posePicture(profile, file.joints)} onClick={() => onApplyPose(file)} />
             <button className="tile-remove danger" title={`Forget ${file.name}`} aria-label={`Forget ${file.name}`} onClick={() => onSaveMyPoses(myPoses.filter((entry) => entry.name !== file.name))}>
-              ✕
+              <Icon name="close" />
             </button>
           </span>
         ))}
@@ -862,13 +850,9 @@ function PropCard({ prop, onChangeProps, onToggleLock, onRemoveObject }: PanelPr
         Color
         <input type="color" value={prop.color} onChange={(event) => updateProp({ color: event.target.value })} />
       </label>
-      <div className="row">
-        <button onClick={() => onToggleLock({ kind: 'prop', id: prop.id })} title="A locked prop can't be clicked or moved (key L)">
-          Lock
-        </button>
-        <button className="danger" onClick={() => onRemoveObject({ kind: 'prop', id: prop.id })} title="Key Delete">
-          Remove
-        </button>
+      <div className="tools">
+        <Tool icon="lock" label="Lock" title="A locked prop can't be clicked or moved (key L)" onClick={() => onToggleLock({ kind: 'prop', id: prop.id })} />
+        <Tool icon="trash" label="Remove" title="Remove this prop (key Delete; undo brings it back)" isDanger onClick={() => onRemoveObject({ kind: 'prop', id: prop.id })} />
       </div>
     </>
   );
@@ -936,7 +920,7 @@ function CameraEditor({ views, lensMm, onChangeLens, getCameraView, onGoToView, 
             <span key={view.name} className="pose-chip">
               <button onClick={() => onGoToView(view)}>{view.name}</button>
               <button className="danger" title={`Forget ${view.name}`} onClick={() => onChangeViews((list) => list.filter((entry) => entry.name !== view.name), 'views:remove')}>
-                ✕
+                <Icon name="close" />
               </button>
             </span>
           ))}
@@ -1003,12 +987,10 @@ function LightCard({ light, onChangeLights, onToggleLock, onRemoveObject, onShow
             Shadows {light.castShadow ? 'on' : 'off'}
           </button>
         )}
-        <button onClick={() => onToggleLock({ kind: 'light', id: light.id })} title="A locked light can't be clicked or moved (key L)">
-          Lock
-        </button>
-        <button className="danger" onClick={() => onRemoveObject({ kind: 'light', id: light.id })} title="Key Delete">
-          Remove
-        </button>
+      </div>
+      <div className="tools">
+        <Tool icon="lock" label="Lock" title="A locked light can't be clicked or moved (key L)" onClick={() => onToggleLock({ kind: 'light', id: light.id })} />
+        <Tool icon="trash" label="Remove" title="Remove this light (key Delete; undo brings it back)" isDanger onClick={() => onRemoveObject({ kind: 'light', id: light.id })} />
       </div>
     </>
   );
@@ -1045,13 +1027,11 @@ function LockedCard({ name, onUnlock, onRemove }: { name: string; onUnlock: () =
   return (
     <>
       <p className="hint lock-note">
-        <LockIcon /> {name} is locked: it can't be clicked or moved on the stage.
+        <Icon name="lock" /> {name} is locked: it can't be clicked or moved on the stage.
       </p>
-      <div className="row">
-        <button onClick={onUnlock}>Unlock</button>
-        <button className="danger" onClick={onRemove}>
-          Remove
-        </button>
+      <div className="tools">
+        <Tool icon="unlock" label="Unlock" title="Unlock so it can be clicked and moved again (key L)" onClick={onUnlock} />
+        <Tool icon="trash" label="Remove" title="Remove it (key Delete; undo brings it back)" isDanger onClick={onRemove} />
       </div>
     </>
   );
@@ -1138,6 +1118,16 @@ function Slider({ label, ends, isShowingValue = true, unit = '', min, max, step,
         </div>
       )}
     </label>
+  );
+}
+
+// An action in the card: an icon with a short word under it; the title says the whole thing and its key.
+function Tool({ icon, label, title, isActive = false, isDanger = false, onClick }: { icon: IconName; label: string; title: string; isActive?: boolean; isDanger?: boolean; onClick: () => void }) {
+  return (
+    <button className={`tool${isActive ? ' is-active' : ''}${isDanger ? ' danger' : ''}`} onClick={onClick} title={title} aria-pressed={isActive || undefined}>
+      <Icon name={icon} />
+      <span>{label}</span>
+    </button>
   );
 }
 // #endregion

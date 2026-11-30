@@ -101,8 +101,7 @@ no wheel or middle button), so extra buttons and keys are only faster ways.
     and cached; `src/cli/png.ts` holds the Node-only PNG encoding so `render.ts` runs in the browser too.
 14. ✅ Touch by dragging: a dragged hand or foot that comes within 15 cm of a part under the pointer, or strains
     toward one it can't reach (up to 1 m), lights it up; letting go runs `touch` (the end quarter of a limb counts as
-    the joint, so the lower thigh means the knee). Overlaps show as a notice on the stage with a Fix button. Three
-    first-run tips replace the hint paragraph. A setting in the "?" sheet makes only a pencil pose, fingers then
+    the joint, so the lower thigh means the knee). Overlaps show as a notice on the stage with a Fix button. A setting in the "?" sheet makes only a pencil pose, fingers then
     only move the camera.
 15. ✅ Anatomical thumb: the base (CMC) is a saddle joint with three motions, across the palm, away from the palm,
     and a turn about its own length (opposition, about 17° in a real hand, up to 35° here), so the pad can face the
@@ -125,7 +124,8 @@ no wheel or middle button), so extra buttons and keys are only faster ways.
     selected object (a character keeps Pose / Library / Body tabs; a prop, a light, the camera and the scene each have
     their own card). Props and lights can be locked like characters, and locks are saved in scenes. Light markers can be
     clicked and dragged (they slide at their height and keep their aim); new lamps and spots appear in view near the
-    selected character. On phones the list is a strip along the bottom.
+    selected character. On phones the list is a sheet over the stage (layers button, or tap the card's title) that
+    closes once a row is picked; each row has show/hide, lock and remove.
 18. ✅ Fisheye, hide, focus. Fisheye is an equidistant projection reaching 75° in the picture's corners
     (`fisheyeRay` in core/camera.ts). The app draws with a very wide normal camera and bends the picture in a screen
     shader that also finishes the colors (ACES, sRGB) over the plain background; every pointer-to-ray conversion
@@ -142,6 +142,9 @@ no wheel or middle button), so extra buttons and keys are only faster ways.
     kneeling poses fit. "Meditate" preset (easy pose: shins stacked, each foot under the other knee, knees no
     higher than the hips). "Pull sunk-in parts out" moves both legs when they cross into each other and keeps each
     knee or elbow about where it was; touch moves the arm alone when it reaches and only then bends the back.
+20. ✅ Icons: the top bar, the card header and the card actions use line icons (`src/app/Icon.tsx`); card actions
+    show a short word under the icon and say the whole thing and its key in the tooltip. No first-run tips. Hover
+    looks only apply on devices with a real mouse, so a tapped button doesn't stay outlined on a phone.
 
 ## Sources
 

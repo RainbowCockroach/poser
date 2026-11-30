@@ -111,7 +111,7 @@ const PART_FOR_CONTROL: Record<string, string> = {
 };
 // On screens wider than phones the objects list and the card float over the stage; these match styles.css (list and card plus gaps).
 const WIDE_STAGE_PIXELS = 760;
-const RAIL_SPACE_PIXELS = 226;
+const RAIL_SPACE_PIXELS = 240;
 const CARD_SPACE_PIXELS = 340;
 // Safari and every iPhone/iPad browser (WebKit) put the whole scene in shadow with PCF shadow maps; variance shadow maps work there.
 // three.js can't do variance shadows for lamps (point lights), so lamps cast no shadow on those browsers.
@@ -389,11 +389,11 @@ export function App() {
     if (object.kind === 'character') return removeCharacter(object.id);
     if (object.kind === 'prop') {
       changeScene((state) => ({ ...state, sceneProps: state.sceneProps.filter((prop) => prop.id !== object.id) }), 'props:remove');
-      setSelectedPropId(null);
+      if (selectedPropId === object.id) setSelectedPropId(null);
     }
     if (object.kind === 'light') {
       changeScene((state) => ({ ...state, lights: state.lights.filter((light) => light.id !== object.id) }), 'lights:remove');
-      setSelectedLightId(null);
+      if (selectedLightId === object.id) setSelectedLightId(null);
     }
   };
 

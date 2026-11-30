@@ -3,6 +3,10 @@
  * Opened with the "?" button or the ? key. The keys themselves are handled in App.tsx (handleKey).
  */
 
+// #region Setup
+import { Icon } from './Icon';
+// #endregion
+
 // #region Config
 const POINTER_ROWS: { action: string; mouse: string; touch: string }[] = [
   { action: 'Bend or move a part', mouse: 'Drag it', touch: 'Drag it with a finger or the pencil' },
@@ -49,7 +53,9 @@ export function Help({ isPencilOnly, onChangePencilOnly, onClose, onHideControls
       <div className="help" role="dialog" aria-label="Shortcuts" onClick={(event) => event.stopPropagation()}>
         <header>
           <strong>Shortcuts</strong>
-          <button onClick={onClose}>Close</button>
+          <button className="icon-button" onClick={onClose} aria-label="Close" title="Close">
+            <Icon name="close" />
+          </button>
         </header>
         <p className="hint">While a hand is small on screen, dragging it moves the whole arm. Look closer at the hand to pose single fingers.</p>
         <table>

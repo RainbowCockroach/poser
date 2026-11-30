@@ -116,9 +116,12 @@ button,
   cursor: pointer;
 }
 
-button:hover,
-.button:hover {
-  border-color: var(--accent);
+/* Only a real mouse hovers; on touch screens the hover look would stick to the last tapped button. */
+@media (hover: hover) {
+  button:hover,
+  .button:hover {
+    border-color: var(--accent);
+  }
 }
 
 button:disabled {
@@ -147,6 +150,47 @@ button.is-active {
 
 .danger {
   color: var(--danger);
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.icon-button {
+  min-width: 34px;
+  padding: 5px;
+}
+
+/* Card actions: an icon over a short word, in an even grid. */
+.tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(66px, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.tool {
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding: 8px 4px 6px;
+  font-size: 11.5px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.tool .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.tool span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chips {
@@ -295,8 +339,18 @@ select,
 .topbar-group > button,
 .menu > button {
   min-width: 38px;
-  font-size: 17px;
-  padding: 5px 10px;
+  min-height: 38px;
+  padding: 5px 9px;
+}
+
+.topbar .icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* Wide screens always show the objects list; phones open it from here. */
+.layers-button {
+  display: none;
 }
 
 .character-chips {
@@ -371,9 +425,36 @@ select,
   border-bottom: 1px solid var(--border);
 }
 
-.card-toggle {
+.card-title {
+  flex: 1;
+  justify-content: flex-start;
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: 15px;
+  pointer-events: none;
+}
+
+.card-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-title .icon {
+  display: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.card-toggle,
+.card-focus {
   border-color: transparent;
-  padding: 4px 10px;
+  color: var(--muted);
 }
 
 .card-body {
@@ -462,8 +543,21 @@ select,
   }
 
   .card-header {
-    padding: 2px 4px 2px 14px;
-    font-size: 15px;
+    padding: 2px 4px 2px 10px;
+  }
+
+  .card-title {
+    pointer-events: auto;
+    padding: 4px 6px;
+    border-radius: 8px;
+  }
+
+  .card-title .icon {
+    display: block;
+  }
+
+  .layers-button {
+    display: inline-flex;
   }
 
   .card-body {
@@ -493,9 +587,8 @@ select,
 
   .topbar-group > button,
   .menu > button {
-    min-width: 36px;
+    min-width: 38px;
     padding: 4px 8px;
-    font-size: 18px;
   }
 
   .stage-notice {
@@ -669,8 +762,13 @@ select,
   top: 2px;
   right: 2px;
   min-height: 0;
-  padding: 1px 6px;
-  font-size: 11px;
+  padding: 3px;
+}
+
+.tile-remove .icon,
+.pose-chip .icon {
+  width: 13px;
+  height: 13px;
 }
 
 .tile-label {
@@ -680,7 +778,7 @@ select,
 }
 /* #endregion */
 
-/* #region Stage notice and tips */
+/* #region Stage notice */
 .stage-notice {
   position: absolute;
   z-index: 3;
@@ -698,29 +796,6 @@ select,
   box-shadow: 0 4px 18px #0002;
   font-size: 14px;
 }
-
-.guide {
-  margin: 8px 0 4px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--accent-soft);
-  font-size: 14px;
-}
-
-.guide p {
-  margin: 4px 0 0;
-  line-height: 1.4;
-}
-
-.guide .row {
-  margin-top: 8px;
-}
-
-.guide-count {
-  float: right;
-  color: var(--muted);
-  font-size: 12px;
-}
 /* #endregion */
 
 /* #region Locked characters */
@@ -730,11 +805,6 @@ select,
   gap: 4px;
 }
 
-.lock-icon {
-  width: 12px;
-  height: 12px;
-  flex: none;
-}
 
 .part-menu hr {
   width: 100%;
@@ -792,7 +862,7 @@ select,
   left: max(var(--gap), env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
-  width: 206px;
+  width: 220px;
   max-height: calc(100% - var(--top) - max(var(--gap), env(safe-area-inset-bottom)));
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -885,21 +955,54 @@ select,
   box-shadow: inset 0 0 0 1px #0002;
 }
 
-.outliner-lock,
-.outliner-eye {
+.outliner-tool {
   flex: none;
-  padding: 4px 8px;
+  min-width: 0;
+  padding: 4px 5px;
   border: none;
   background: transparent;
   color: var(--muted);
   opacity: 0.35;
 }
 
-.outliner-row:hover .outliner-lock,
-.outliner-row:hover .outliner-eye,
+.outliner-tool .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.outliner-remove {
+  display: none;
+}
+
+.outliner-row:hover .outliner-tool,
 .outliner-row.is-locked .outliner-lock,
 .outliner-row.is-hidden .outliner-eye {
   opacity: 1;
+}
+
+.outliner-row:hover .outliner-remove {
+  display: inline-flex;
+  color: var(--danger);
+}
+
+.outliner-close,
+.outliner-backdrop {
+  display: none;
+}
+
+.add-button {
+  gap: 4px;
+  padding: 4px 10px 4px 7px;
+}
+
+.add-button .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.lock-note .icon {
+  width: 14px;
+  height: 14px;
 }
 
 .outliner-row.is-hidden .outliner-name {
@@ -907,11 +1010,6 @@ select,
   text-decoration: line-through;
 }
 
-.card-focus {
-  margin-left: auto;
-  padding: 3px 10px;
-  font-size: 13px;
-}
 
 .outliner-row.is-locked .outliner-name {
   color: var(--muted);
@@ -947,67 +1045,62 @@ select,
   gap: 6px;
 }
 
-/* Phones: the list becomes a strip of objects along the bottom, under the card. */
+/* Phones: the list is a sheet over the stage, opened from the top bar or the card's title; picking a row closes it. */
 @media (max-width: 760px) {
   .outliner {
-    position: relative;
-    top: auto;
-    left: auto;
-    order: 3;
-    flex-direction: row;
-    align-items: center;
-    width: auto;
-    max-height: none;
-    border-width: 1px 0 0;
-    border-radius: 0;
-    box-shadow: none;
-    padding-bottom: min(20px, max(2px, env(safe-area-inset-bottom)));
+    display: none;
+    position: fixed;
+    z-index: 8;
+    top: var(--top);
+    width: min(330px, calc(100% - 2 * var(--gap)));
+    max-height: calc(100dvh - var(--top) - max(12px, env(safe-area-inset-bottom)));
+    box-shadow: 0 10px 40px #0003;
+    font-size: 15px;
+  }
+
+  .outliner.is-open {
+    display: flex;
+  }
+
+  .outliner-backdrop {
+    display: block;
+    position: fixed;
+    z-index: 7;
+    inset: 0;
+    background: #0003;
   }
 
   .outliner-head {
-    flex: none;
-    padding: 4px;
-    border-bottom: none;
+    gap: 6px;
   }
 
-  .outliner-head strong {
-    display: none;
+  .outliner-head .menu {
+    margin-left: auto;
   }
 
-  .outliner-rows {
-    flex-direction: row;
-    gap: 4px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-  }
-
-  .outliner-group {
-    display: none;
-  }
-
-  .outliner-row {
-    flex: none;
-    border: 1px solid var(--border);
-    border-radius: 999px;
+  .outliner-close {
+    display: inline-flex;
+    border-color: transparent;
   }
 
   .outliner-name {
-    min-height: 36px;
-    padding: 4px 4px 4px 10px;
+    min-height: 44px;
   }
 
-  .outliner-lock,
-  .outliner-eye {
-    min-height: 36px;
-    padding: 4px 6px 4px 2px;
+  .outliner-tool {
+    min-height: 44px;
+    padding: 4px 9px;
+    opacity: 0.6;
   }
 
-  .add-menu {
-    top: auto;
-    bottom: calc(100% + 6px);
-    left: 0;
-    right: auto;
+  .outliner-tool .icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .outliner-remove {
+    display: inline-flex;
+    color: var(--danger);
   }
 }
 /* #endregion */
