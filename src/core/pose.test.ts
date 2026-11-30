@@ -106,5 +106,16 @@ describe('joint motions', () => {
     const tipAngle = 2 * Math.acos(solved.rotations.index_3_l.w);
     expect(tipAngle / middleAngle).toBeCloseTo(0.67, 2);
   });
+
+  it('swings a raised thigh out by the full abduction, then rolls it, like sitting cross-legged', () => {
+    const rig = buildRig(potat as CharacterProfile);
+    const world = forwardKinematics(rig, solvePose({ joints: { hip_l: { flexion: 90, abduction: 45, internal_rotation: -70 }, knee_l: { flexion: 150 } } }));
+    const thigh = world.knee_l.position.clone().sub(world.hip_l.position).normalize();
+    expect((Math.atan2(thigh.x, thigh.z) * 180) / Math.PI).toBeCloseTo(45, 0);
+    const shin = world.ankle_l.position.clone().sub(world.knee_l.position).normalize();
+    // The shin folds in across the body and lies nearly flat, not hanging down.
+    expect(shin.x).toBeLessThan(-0.7);
+    expect(Math.abs(shin.y)).toBeLessThan(0.3);
+  });
 });
 // #endregion

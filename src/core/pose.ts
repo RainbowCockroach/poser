@@ -31,6 +31,9 @@ export interface Motion {
 export interface Control {
   label: string;
   motions: Record<string, Motion>;
+  // Motions turn one after another in the listed order, each about the already moved bone, the way clinicians
+  // measure the hip: lift the thigh, then swing it out, then roll it. Without this they blend into one swing.
+  isInOrder?: boolean;
 }
 
 export interface SolvedPose {
@@ -135,18 +138,21 @@ const LEFT_AND_MIDLINE_CONTROLS: Record<string, Control> = {
   middle_l: fingerControl('Left middle finger', 'middle', [-1, 0, 0]),
   ring_l: fingerControl('Left ring finger', 'ring', [1, 0, 0]),
   pinky_l: fingerControl('Left pinky', 'pinky', [1, 0, 0]),
+  // Passive ranges with the knee bent: sitting cross-legged takes about 88 flexion, 29 abduction and 62 (up to 82)
+  // external rotation (Ganokroj 2021), and the knee about 150; kneeling on the heels takes the knee to about 155.
   hip_l: {
     label: 'Left hip',
+    isInOrder: true,
     motions: {
-      flexion: { axis: [-1, 0, 0], min: -20, max: 120, bones: [['hip_l', 1]] },
-      abduction: { axis: [0, 0, 1], min: -30, max: 45, bones: [['hip_l', 1]] },
-      internal_rotation: { axis: [0, -1, 0], min: -45, max: 45, bones: [['hip_l', 1]] },
+      flexion: { axis: [-1, 0, 0], min: -20, max: 130, bones: [['hip_l', 1]] },
+      abduction: { axis: [0, 0, 1], min: -30, max: 50, bones: [['hip_l', 1]] },
+      internal_rotation: { axis: [0, -1, 0], min: -70, max: 45, bones: [['hip_l', 1]] },
     },
   },
   knee_l: {
     label: 'Left knee',
     motions: {
-      flexion: { axis: [1, 0, 0], min: 0, max: 135, bones: [['knee_l', 1]] },
+      flexion: { axis: [1, 0, 0], min: 0, max: 155, bones: [['knee_l', 1]] },
     },
   },
   ankle_l: {
@@ -186,6 +192,7 @@ export function solvePose(pose: Pose, options: { ignoreLimits?: boolean } = {}):
   // Per bone: a swing (where the segment points) and a twist (turn around its own long Y axis).
   const swings: Record<string, { sum: Vector3; largestDegrees: number }> = {};
   const twistDegrees: Record<string, number> = {};
+  const inOrder: Record<string, Quaternion> = {};
 
   for (const [controlName, control] of Object.entries(CONTROLS)) {
     const angles = pose.joints?.[controlName];
@@ -198,6 +205,10 @@ export function solvePose(pose: Pose, options: { ignoreLimits?: boolean } = {}):
       const axis = new Vector3(...motion.axis).normalize();
       const isTwist = Math.abs(axis.y) === 1;
       for (const [bone, share] of motion.bones) {
+        if (control.isInOrder) {
+          inOrder[bone] = (inOrder[bone] ?? new Quaternion()).multiply(new Quaternion().setFromAxisAngle(axis, (degrees * share * Math.PI) / 180));
+          continue;
+        }
         if (isTwist) {
           twistDegrees[bone] = (twistDegrees[bone] ?? 0) + degrees * share * axis.y;
           continue;
@@ -219,6 +230,7 @@ export function solvePose(pose: Pose, options: { ignoreLimits?: boolean } = {}):
     // The pelvis turn is a heading in the world, so it goes outside the tilt; every other twist is around the bent segment.
     rotations[bone] = bone === 'pelvis' ? twist.multiply(swing) : swing.multiply(twist);
   }
+  Object.assign(rotations, inOrder);
 
   for (const side of ['l', 'r']) {
     const arm = rotations[`shoulder_${side}`] ?? new Quaternion();
@@ -334,7 +346,7 @@ function mirrorControls(controls: Record<string, Control>): Record<string, Contr
         bones: motion.bones.map(([bone, share]) => [bone.replace(/_l$/, '_r'), share]),
       };
     }
-    result[name.replace(/_l$/, '_r')] = { label: control.label.replace(/^Left/, 'Right'), motions };
+    result[name.replace(/_l$/, '_r')] = { ...control, label: control.label.replace(/^Left/, 'Right'), motions };
   }
   return result;
 }

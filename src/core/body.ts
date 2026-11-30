@@ -79,6 +79,7 @@ const OVERLAP_TOLERANCE_METERS = 0.01;
 const TOUCH_GAP_METERS = 0.002;
 const SEPARATE_MARGIN_METERS = 0.005;
 const SOLVE_ROUNDS = 10;
+const KEEP_JOINT_WEIGHT = 0.2;
 // Fingers and toes curl into each other and onto whatever the hand holds; the palm and foot already catch a limb going through the body.
 const IGNORED_BONES = /^(index|middle|ring|pinky|thumb)_|^toes_/;
 const SPINE_WEIGHT = 0.4;
@@ -171,7 +172,7 @@ export function touch(characters: PosedCharacter[], index: number, part: string,
     ...legMotions('r', true),
   ];
 
-  const solveFrom = (start: Pose, isLeaning = false): Pose => {
+  const solveFrom = (start: Pose, isLeaning = false, canUseSpine = !isTargetOnSpine): Pose => {
     let pose = start;
     for (let round = 0; round < SOLVE_ROUNDS; round++) {
       const contact = partContact({ ...character, pose }, effector, targetIndex === index ? { ...character, pose } : characters[targetIndex], target, side);
@@ -208,7 +209,7 @@ export function touch(characters: PosedCharacter[], index: number, part: string,
       if (isTouching && pushes.goals.length === 0) break;
       const goals = [goalFor(character.rig, pose, effector.bone, contact.pointOnShape, goal), ...pushes.goals];
       if (!isLeaning) {
-        pose = reach(character.rig, pose, goals, chainMotions(effector.bone, !isTargetOnSpine));
+        pose = reach(character.rig, pose, goals, chainMotions(effector.bone, canUseSpine));
         continue;
       }
       pose = reach(character.rig, pose, [...goals, ...plantedFeet], [...chainMotions(effector.bone, true), ...leanMotions]);
@@ -241,7 +242,9 @@ export function touch(characters: PosedCharacter[], index: number, part: string,
     const score = Math.abs(gap) + overlapDepth;
     if (!best || score < best.score) best = { pose, gap, score };
   };
-  for (const start of starts) keepIfBetter(solveFrom(start));
+  // A person moves the arm alone when it can get there; the back only bends or turns when the arm comes up short.
+  for (const start of starts) keepIfBetter(solveFrom(start, false, false));
+  if (!isTargetOnSpine && Math.abs(best!.gap) > TOUCH_GAP_METERS * 2) for (const start of starts) keepIfBetter(solveFrom(start));
 
   // Out of reach for the limb and back: lean the whole body (a hand to the own knee, a head to someone's shoulder).
   const canLean = (effectorGroup === 'arm' || effectorGroup === 'head') && !isTargetOnSpine;
@@ -269,12 +272,17 @@ export function touch(characters: PosedCharacter[], index: number, part: string,
 // Pushes the limbs of `characters[index]` out of its own body and out of other characters. Torsos inside another character slide away.
 export function separate(characters: PosedCharacter[], index: number): Pose {
   const character = characters[index];
+  const startWorld = forwardKinematics(character.rig, solvePose(character.pose));
   let pose = character.pose;
 
   for (let round = 0; round < SOLVE_ROUNDS; round++) {
-    const pushes = pushOutGoals(characters, index, pose, () => true);
+    const pushes = pushOutGoals(characters, index, pose, () => true, true);
     if (pushes.goals.length === 0 && pushes.slide.lengthSq() === 0) break;
-    if (pushes.goals.length > 0) pose = reach(character.rig, pose, pushes.goals, pushes.motions);
+    // A pushed shin or forearm keeps its knee or elbow about where it was, so the limb turns out of the way
+    // instead of the whole leg swinging off (crossed shins used to throw the thigh up and across).
+    const kept = new Set(pushes.goals.map((goal) => goal.bone).filter((bone) => /^(knee|ankle|toes|elbow|wrist)_/.test(bone)));
+    const keeps: ReachGoal[] = [...kept].map((bone) => ({ bone, point: [0, 0, 0], target: startWorld[bone].position.toArray() as Vec3, weight: KEEP_JOINT_WEIGHT }));
+    if (pushes.goals.length > 0) pose = reach(character.rig, pose, [...pushes.goals, ...keeps], pushes.motions);
     if (pushes.slide.lengthSq() > 0) {
       const [x, y, z] = pose.position ?? [0, 0, 0];
       pose = { ...pose, position: [round3(x + pushes.slide.x), y, round3(z + pushes.slide.z)] };
@@ -287,7 +295,7 @@ export function separate(characters: PosedCharacter[], index: number): Pose {
 // #region Helpers
 // For each overlap on `characters[index]`, a reach goal that moves its freest part (arm, then leg, then head) back out.
 // A torso inside another character can't bend out of it, so it gives a floor slide instead (the biggest one wins).
-function pushOutGoals(characters: PosedCharacter[], index: number, pose: Pose, isWanted: (bone: string, otherIndex: number, otherBone: string) => boolean) {
+function pushOutGoals(characters: PosedCharacter[], index: number, pose: Pose, isWanted: (bone: string, otherIndex: number, otherBone: string) => boolean, canMoveBothLimbs = false) {
   const character = characters[index];
   const posed = { ...character, pose };
   const current = characters.map((other, otherIndex) => (otherIndex === index ? posed : other));
@@ -311,8 +319,16 @@ function pushOutGoals(characters: PosedCharacter[], index: number, pose: Pose, i
       if (still.index !== index && push.lengthSq() > slide.lengthSq()) slide = push.setY(0);
       continue;
     }
-    goals.push(goalFor(character.rig, pose, moving.bone, contact.pointOnShape, contact.pointOnShape.clone().add(push)));
-    for (const motion of chainMotions(moving.bone, false)) motions.set(`${motion.control}.${motion.motion}`, motion);
+    // Two of its own legs (or arms) in each other: both make room, half each, so a thick leg doesn't have to bend alone.
+    const isOwnLimbPair = canMoveBothLimbs && still.index === index && boneGroup(still.bone) === boneGroup(moving.bone) && boneGroup(still.bone) !== 'head' && still.bone.slice(-2) !== moving.bone.slice(-2);
+    if (!isOwnLimbPair) {
+      goals.push(goalFor(character.rig, pose, moving.bone, contact.pointOnShape, contact.pointOnShape.clone().add(push)));
+      for (const motion of chainMotions(moving.bone, false)) motions.set(`${motion.control}.${motion.motion}`, motion);
+      continue;
+    }
+    goals.push(goalFor(character.rig, pose, moving.bone, contact.pointOnShape, contact.pointOnShape.clone().addScaledVector(push, 0.5)));
+    goals.push(goalFor(character.rig, pose, still.bone, contact.pointOnOther, contact.pointOnOther.clone().addScaledVector(push, -0.5)));
+    for (const motion of [...chainMotions(moving.bone, false), ...chainMotions(still.bone, false)]) motions.set(`${motion.control}.${motion.motion}`, motion);
   }
   return { goals, motions: [...motions.values()], slide };
 }

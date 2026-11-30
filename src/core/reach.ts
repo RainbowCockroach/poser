@@ -22,6 +22,8 @@ export interface ReachGoal {
   bone: string;
   point: Vec3;
   target: Vec3;
+  // Below 1 the goal gives way to the others: a soft "stay about here".
+  weight?: number;
 }
 
 export interface ReachMotion {
@@ -54,7 +56,8 @@ export function reach(rig: Rig, pose: Pose, goals: ReachGoal[], motions: ReachMo
     return limits.min === 0 ? Math.max(current, STRAIGHT_HINGE_START_DEGREES) : current;
   });
   const weights = motions.map((motion) => motion.weight ?? 1);
-  const targets = goals.flatMap((goal) => goal.target);
+  const goalWeights = goals.flatMap((goal) => [goal.weight ?? 1, goal.weight ?? 1, goal.weight ?? 1]);
+  const targets = goals.flatMap((goal) => goal.target).map((value, row) => value * goalWeights[row]);
 
   const withAngles = (values: number[]): Pose => {
     const joints = { ...pose.joints };
@@ -65,7 +68,9 @@ export function reach(rig: Rig, pose: Pose, goals: ReachGoal[], motions: ReachMo
   };
   const effectorPositions = (values: number[]): number[] => {
     const world = forwardKinematics(rig, solvePose(withAngles(values)));
-    return goals.flatMap((goal) => new Vector3(...goal.point).applyQuaternion(world[goal.bone].quaternion).add(world[goal.bone].position).toArray());
+    return goals
+      .flatMap((goal) => new Vector3(...goal.point).applyQuaternion(world[goal.bone].quaternion).add(world[goal.bone].position).toArray())
+      .map((value, row) => value * goalWeights[row]);
   };
   const errorOf = (positions: number[]) => targets.map((target, index) => target - positions[index]);
   const sizeOf = (vector: number[]) => Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));

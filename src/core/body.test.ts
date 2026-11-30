@@ -79,6 +79,35 @@ describe('body contact', () => {
     for (const character of samples) expect(Math.abs(touch(one(character), 0, 'hand_r', 0, 'knee_r').gapMeters), character.name).toBeLessThan(0.02);
   }, LEAN_TEST_TIMEOUT);
 
+  it('uncrosses shins sitting cross-legged without throwing the leg around', () => {
+    const [character] = samples;
+    const crossed = {
+      joints: {
+        hip_l: { flexion: 88, abduction: 28, internal_rotation: -62 },
+        hip_r: { flexion: 80, abduction: 32, internal_rotation: -62 },
+        knee_l: { flexion: 150 },
+        knee_r: { flexion: 150 },
+      },
+    };
+    expect(findOverlaps(one(character, crossed)).length).toBeGreaterThan(0);
+    const fixed = separate(one(character, crossed), 0);
+    expect(findOverlaps(one(character, fixed))).toEqual([]);
+    for (const side of ['l', 'r']) {
+      for (const motion of ['flexion', 'abduction']) {
+        const before = crossed.joints[`hip_${side}` as 'hip_l'][motion as 'flexion'];
+        expect(Math.abs((fixed.joints?.[`hip_${side}`]?.[motion] ?? 0) - before), `hip_${side} ${motion}`).toBeLessThan(15);
+      }
+    }
+  }, LEAN_TEST_TIMEOUT);
+
+  it('puts a hand on the knee with the arm alone when it reaches, sitting cross-legged', () => {
+    const average = { name: 'Average', rig: buildRig({ format: 'poser.character/1', name: 'Average', heightCm: 170, color: '#ffffff', proportions: {}, build: {} } as unknown as CharacterProfile), pose: {} };
+    const sitting = { joints: { hip_l: { flexion: 100, abduction: 25, internal_rotation: -70 }, hip_r: { flexion: 108, abduction: 35, internal_rotation: -66 }, knee_l: { flexion: 155 }, knee_r: { flexion: 142 } } };
+    const result = touch(one(average, sitting), 0, 'hand_l', 0, 'knee_l');
+    expect(Math.abs(result.gapMeters)).toBeLessThan(0.02);
+    for (const control of ['lumbar', 'thoracic', 'pelvis']) expect(result.pose.joints?.[control]).toBeUndefined();
+  }, LEAN_TEST_TIMEOUT);
+
   it('says which body part names exist when given a wrong one', () => {
     expect(() => touch(one(samples[0]), 0, 'paw_l', 0, 'head')).toThrow(/hand_l/);
   });
