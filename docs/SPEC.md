@@ -160,8 +160,8 @@ no wheel or middle button), so extra buttons and keys are only faster ways.
     backup file, and Import takes `.hand.json` files. Outside hand editing a press on a finger grabs the whole hand.
 23. ✅ Shaping mode on computers too: the Model tab is the short phone card (name, color, keep or share) everywhere,
     and "Shape the body" opens the same shaping mode, its controls in a panel where the card was (like hand
-    editing), arrow keys changing the value and Esc leaving. The reference picture and the height ruler show only in
-    this mode.
+    editing), arrow keys changing the value and Esc leaving. Tapping the body to pick a measure is phones only. The
+    reference picture and the height ruler show only in this mode.
 
 ## Sources
 

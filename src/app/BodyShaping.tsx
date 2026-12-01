@@ -3,7 +3,7 @@
  * and its "Shape the body" button opens the shaping mode: only that character, flat colors, framed head to feet,
  * measure chips that only react to taps, and one row that changes the value (− / + in fine steps, hold to repeat;
  * the ruler in big steps for a sideways drag; tap the number to type). "Picture" turns the same controls into
- * placing the reference picture. App hides the rest of the interface and picks measures from taps on the body.
+ * placing the reference picture. App hides the rest of the interface, and on phones picks measures from taps on the body.
  * On phones the controls are a bar at the bottom; on wider screens a panel where the card was, like hand editing.
  * Keys: arrows change the value (Shift for big steps), Esc leaves.
  */
@@ -263,7 +263,7 @@ export function ShapingScreen({ character, measure, onPickMeasure, onUpdateChara
           </p>
         )}
         {!isPictureSide && (
-          <p className="shaping-hint for-mouse">Click the body to pick what to change · arrow keys change it · Esc leaves</p>
+          <p className="shaping-hint for-mouse">Pick a measure · arrow keys change it · Esc leaves</p>
         )}
         {!isAddingPicture && (
           <div className="shaping-chips" ref={chips}>
