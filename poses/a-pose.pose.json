@@ -1,1 +1,19 @@
-{ "format": "poser.pose/1", "name": "A-pose", "joints": { "shoulder_l": { "abduction": 45 }, "shoulder_r": { "abduction": 45 } } }
+{ "format": "poser.pose/1", "name": "A-pose", "joints": {
+    "shoulder_l": { "abduction": 45, "flexion": 5 },
+    "shoulder_r": { "abduction": 45, "flexion": 5 },
+    "elbow_l": { "flexion": 10, "pronation": 20 },
+    "elbow_r": { "flexion": 10, "pronation": 20 },
+    "hip_l": { "abduction": 4 },
+    "hip_r": { "abduction": 4 },
+    "thumb_l": { "cmc_flexion": 5, "cmc_abduction": 5, "mcp_flexion": 10, "ip_flexion": 10 },
+    "thumb_r": { "cmc_flexion": 5, "cmc_abduction": 5, "mcp_flexion": 10, "ip_flexion": 10 },
+    "index_l": { "base_flexion": 10, "middle_flexion": 15 },
+    "index_r": { "base_flexion": 10, "middle_flexion": 15 },
+    "middle_l": { "base_flexion": 14, "middle_flexion": 20 },
+    "middle_r": { "base_flexion": 14, "middle_flexion": 20 },
+    "ring_l": { "base_flexion": 18, "middle_flexion": 25 },
+    "ring_r": { "base_flexion": 18, "middle_flexion": 25 },
+    "pinky_l": { "base_flexion": 22, "middle_flexion": 30 },
+    "pinky_r": { "base_flexion": 22, "middle_flexion": 30 }
+  }
+}
