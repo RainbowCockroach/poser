@@ -15,8 +15,8 @@ import { ColorPicker } from './ColorPicker';
 // #endregion
 
 // #region Config
-export type MeasureKey = 'heightCm' | keyof CharacterProfile['proportions'] | keyof CharacterProfile['build'];
-type Group = 'height' | 'proportions' | 'build';
+export type MeasureKey = 'heightCm' | 'torsoLegRatio' | keyof CharacterProfile['proportions'] | keyof CharacterProfile['build'];
+type Group = 'height' | 'proportions' | 'build' | 'torsoLegRatio';
 
 interface Measure {
   key: MeasureKey;
@@ -30,36 +30,43 @@ interface Measure {
   unit: string;
 }
 
+// In the order a body is usually worked out, from the overall size down to the details.
 const MEASURES: Measure[] = [
   { key: 'heightCm', group: 'height', label: 'Height', chipLabel: 'Height', min: 50, max: 260, fineStep: 1, bigStep: 5, unit: ' cm' },
-  { key: 'headsTall', group: 'proportions', label: 'Heads tall', chipLabel: 'Heads', min: 2, max: 9, fineStep: 0.1, bigStep: 0.5, unit: '' },
-  { key: 'shoulderWidth', group: 'proportions', label: 'Shoulder width', chipLabel: 'Shoulders', min: 0.6, max: 1.8, fineStep: 0.01, bigStep: 0.05, unit: '×' },
-  { key: 'hipWidth', group: 'proportions', label: 'Hip width', chipLabel: 'Hips', min: 0.6, max: 1.8, fineStep: 0.01, bigStep: 0.05, unit: '×' },
-  { key: 'legLength', group: 'proportions', label: 'Leg length', chipLabel: 'Legs', min: 0.6, max: 1.8, fineStep: 0.01, bigStep: 0.05, unit: '×' },
-  { key: 'torsoLength', group: 'proportions', label: 'Torso length', chipLabel: 'Torso', min: 0.6, max: 1.6, fineStep: 0.01, bigStep: 0.05, unit: '×' },
-  { key: 'armLength', group: 'proportions', label: 'Arm length', chipLabel: 'Arms', min: 0.6, max: 1.6, fineStep: 0.01, bigStep: 0.05, unit: '×' },
+  { key: 'headsTall', group: 'proportions', label: 'Heads tall', chipLabel: 'Head', min: 2, max: 9, fineStep: 0.1, bigStep: 0.5, unit: '' },
   { key: 'neckLength', group: 'proportions', label: 'Neck length', chipLabel: 'Neck', min: 0.3, max: 2, fineStep: 0.01, bigStep: 0.05, unit: '×' },
+  { key: 'shoulderWidth', group: 'proportions', label: 'Shoulder width', chipLabel: 'Shoulders', min: 0.6, max: 1.8, fineStep: 0.01, bigStep: 0.05, unit: '×' },
+  { key: 'torsoLegRatio', group: 'torsoLegRatio', label: 'Torso / legs (more = longer torso)', chipLabel: 'Torso / legs', min: 0.4, max: 2.5, fineStep: 0.01, bigStep: 0.05, unit: '×' },
+  { key: 'hipWidth', group: 'proportions', label: 'Hip width', chipLabel: 'Hips', min: 0.6, max: 1.8, fineStep: 0.01, bigStep: 0.05, unit: '×' },
+  { key: 'armLength', group: 'proportions', label: 'Arm length', chipLabel: 'Arms', min: 0.6, max: 1.6, fineStep: 0.01, bigStep: 0.05, unit: '×' },
   { key: 'handSize', group: 'proportions', label: 'Hand size', chipLabel: 'Hands', min: 0.6, max: 1.6, fineStep: 0.01, bigStep: 0.05, unit: '×' },
   { key: 'footSize', group: 'proportions', label: 'Foot size', chipLabel: 'Feet', min: 0.6, max: 1.6, fineStep: 0.01, bigStep: 0.05, unit: '×' },
   { key: 'weight', group: 'build', label: 'Weight (thin – heavy)', chipLabel: 'Weight', min: -1, max: 1, fineStep: 0.05, bigStep: 0.2, unit: '' },
   { key: 'muscle', group: 'build', label: 'Muscle', chipLabel: 'Muscle', min: 0, max: 1, fineStep: 0.05, bigStep: 0.2, unit: '' },
-  { key: 'chest', group: 'build', label: 'Chest', chipLabel: 'Chest', min: 0, max: 1, fineStep: 0.05, bigStep: 0.2, unit: '' },
+  { key: 'chest', group: 'build', label: 'Bust', chipLabel: 'Bust', min: 0, max: 1, fineStep: 0.05, bigStep: 0.2, unit: '' },
 ];
+
+// Must match STANDARD_TORSO_HEADS and STANDARD_LEG_HEADS in core/rig.ts: below the chin, torso, legs and neck share
+// the height by these weights, so a longer torso at the same height means shorter legs.
+const TORSO_WEIGHT = 2.25;
+const LEG_WEIGHT = 3.9;
+const TORSO_LIMITS = [0.6, 1.6];
+const LEG_LIMITS = [0.6, 1.8];
 
 // What a tap on each part of the body offers, most likely first. Bone names come from core/rig.ts.
 const BODY_PARTS: { bones: RegExp; label: string; measures: MeasureKey[] }[] = [
   { bones: /^head$/, label: 'Head', measures: ['headsTall', 'heightCm'] },
   { bones: /^neck$/, label: 'Neck', measures: ['neckLength', 'headsTall'] },
   { bones: /^(thoracic_upper|clavicle_[lr])$/, label: 'Shoulders', measures: ['shoulderWidth', 'chest', 'muscle'] },
-  { bones: /^(thoracic_lower|lumbar_upper)$/, label: 'Chest and belly', measures: ['torsoLength', 'chest', 'weight'] },
-  { bones: /^(lumbar_lower|pelvis)$/, label: 'Hips', measures: ['hipWidth', 'torsoLength', 'weight'] },
+  { bones: /^(thoracic_lower|lumbar_upper)$/, label: 'Chest and belly', measures: ['torsoLegRatio', 'chest', 'weight'] },
+  { bones: /^(lumbar_lower|pelvis)$/, label: 'Hips', measures: ['hipWidth', 'torsoLegRatio', 'weight'] },
   { bones: /^(shoulder|elbow)_[lr]$/, label: 'Arm', measures: ['armLength', 'muscle', 'shoulderWidth'] },
   { bones: /^(wrist_[lr]|(thumb|index|middle|ring|pinky)_\d_[lr])$/, label: 'Hand', measures: ['handSize', 'armLength'] },
-  { bones: /^(hip|knee)_[lr]$/, label: 'Leg', measures: ['legLength', 'hipWidth', 'weight'] },
-  { bones: /^(ankle|toes)_[lr]$/, label: 'Foot', measures: ['footSize', 'legLength'] },
+  { bones: /^(hip|knee)_[lr]$/, label: 'Leg', measures: ['torsoLegRatio', 'hipWidth', 'weight'] },
+  { bones: /^(ankle|toes)_[lr]$/, label: 'Foot', measures: ['footSize', 'torsoLegRatio'] },
 ];
 
-const RULER_PIXELS_PER_STEP = 24;
+const RULER_PIXELS_PER_STEP = 10;
 const RULER_START_PIXELS = 10;
 const HOLD_REPEAT_DELAY_MILLISECONDS = 400;
 const HOLD_REPEAT_EVERY_MILLISECONDS = 90;
@@ -225,7 +232,7 @@ export function ShapingScreen({ character, measure, onPickMeasure, onUpdateChara
               aria-pressed={entry.key === active?.key}
               onClick={() => (isPlacingPicture ? setPictureKey(entry.key) : onPickMeasure(entry.key as MeasureKey))}
             >
-              {entry.chipLabel} <strong>{entry.text}</strong>
+              {entry.chipLabel}
             </button>
           ))}
           {isPlacingPicture && (
@@ -390,12 +397,21 @@ function AdjustRow({ adjustable, endButton }: { adjustable: Adjustable; endButto
 // #region Helpers
 function readMeasure(profile: CharacterProfile, measure: Measure): number {
   if (measure.group === 'height') return profile.heightCm;
+  if (measure.group === 'torsoLegRatio') return roundToStep(profile.proportions.torsoLength / profile.proportions.legLength, measure.fineStep);
   if (measure.group === 'proportions') return profile.proportions[measure.key as keyof CharacterProfile['proportions']];
   return profile.build[measure.key as keyof CharacterProfile['build']];
 }
 
+// The torso / legs ratio keeps their combined share of the height, so the neck and head stay as they are.
 function writeMeasure(profile: CharacterProfile, measure: Measure, value: number): CharacterProfile {
   if (measure.group === 'height') return { ...profile, heightCm: value };
+  if (measure.group === 'torsoLegRatio') {
+    const { torsoLength, legLength } = profile.proportions;
+    const combined = TORSO_WEIGHT * torsoLength + LEG_WEIGHT * legLength;
+    const newLeg = Math.min(LEG_LIMITS[1], Math.max(LEG_LIMITS[0], combined / (TORSO_WEIGHT * value + LEG_WEIGHT)));
+    const newTorso = Math.min(TORSO_LIMITS[1], Math.max(TORSO_LIMITS[0], (combined - LEG_WEIGHT * newLeg) / TORSO_WEIGHT));
+    return { ...profile, proportions: { ...profile.proportions, torsoLength: Number(newTorso.toFixed(3)), legLength: Number(newLeg.toFixed(3)) } };
+  }
   if (measure.group === 'proportions') return { ...profile, proportions: { ...profile.proportions, [measure.key]: value } };
   return { ...profile, build: { ...profile.build, [measure.key]: value } };
 }

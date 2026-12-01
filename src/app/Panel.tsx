@@ -57,17 +57,20 @@ const THUMBNAIL_BACKGROUND = '#eef0f5';
 const HAND_PICTURE_JOINTS: Pose['joints'] = { shoulder_r: { flexion: 80 }, elbow_r: { flexion: 70 } };
 const SHOW_MORE_STORAGE_KEY = 'poser.showMore';
 const MESSAGE_MILLISECONDS = 5000;
-const PROPORTION_SLIDERS: { key: keyof CharacterProfile['proportions']; label: string; min: number; max: number; step: number }[] = [
+// Same order as the phone shaping screen. Torso and legs share the height below the chin, so they are one slider.
+const PROPORTION_SLIDERS: { key: keyof CharacterProfile['proportions'] | 'torsoLegRatio'; label: string; min: number; max: number; step: number }[] = [
   { key: 'headsTall', label: 'Heads tall', min: 2, max: 9, step: 0.1 },
   { key: 'neckLength', label: 'Neck length', min: 0.3, max: 2, step: 0.05 },
-  { key: 'torsoLength', label: 'Torso length', min: 0.6, max: 1.6, step: 0.05 },
-  { key: 'legLength', label: 'Leg length', min: 0.6, max: 1.8, step: 0.05 },
+  { key: 'shoulderWidth', label: 'Shoulder width', min: 0.6, max: 1.8, step: 0.05 },
+  { key: 'torsoLegRatio', label: 'Torso / legs (more = longer torso)', min: 0.4, max: 2.5, step: 0.01 },
+  { key: 'hipWidth', label: 'Hip width', min: 0.6, max: 1.8, step: 0.05 },
   { key: 'armLength', label: 'Arm length', min: 0.6, max: 1.6, step: 0.05 },
   { key: 'handSize', label: 'Hand size', min: 0.6, max: 1.6, step: 0.05 },
   { key: 'footSize', label: 'Foot size', min: 0.6, max: 1.6, step: 0.05 },
-  { key: 'shoulderWidth', label: 'Shoulder width', min: 0.6, max: 1.8, step: 0.05 },
-  { key: 'hipWidth', label: 'Hip width', min: 0.6, max: 1.8, step: 0.05 },
 ];
+// Must match STANDARD_TORSO_HEADS and STANDARD_LEG_HEADS in core/rig.ts.
+const TORSO_WEIGHT = 2.25;
+const LEG_WEIGHT = 3.9;
 
 const HAND_SIDES: { side: HandSide; label: string }[] = [
   { side: 'both', label: 'Both hands' },
@@ -877,8 +880,8 @@ function BodyCard({ selected, onUpdateCharacter, onUpdateReference, onRemoveChar
           min={slider.min}
           max={slider.max}
           step={slider.step}
-          value={profile.proportions[slider.key]}
-          onChange={(value) => setProfile({ proportions: { ...profile.proportions, [slider.key]: value } })}
+          value={slider.key === 'torsoLegRatio' ? Number((profile.proportions.torsoLength / profile.proportions.legLength).toFixed(2)) : profile.proportions[slider.key]}
+          onChange={(value) => setProfile({ proportions: slider.key === 'torsoLegRatio' ? withTorsoLegRatio(profile.proportions, value) : { ...profile.proportions, [slider.key]: value } })}
         />
       ))}
       {BUILD_SLIDERS.map((slider) => (
@@ -1177,6 +1180,14 @@ function ImageExport({ onExport }: { onExport: (request: ExportRequest) => void 
 // #endregion
 
 // #region Helpers
+// Keeps the torso and legs' combined share of the height, so the neck and head stay as they are.
+function withTorsoLegRatio(proportions: CharacterProfile['proportions'], ratio: number): CharacterProfile['proportions'] {
+  const combined = TORSO_WEIGHT * proportions.torsoLength + LEG_WEIGHT * proportions.legLength;
+  const legLength = Math.min(1.8, Math.max(0.6, combined / (TORSO_WEIGHT * ratio + LEG_WEIGHT)));
+  const torsoLength = Math.min(1.6, Math.max(0.6, (combined - LEG_WEIGHT * legLength) / TORSO_WEIGHT));
+  return { ...proportions, torsoLength: Number(torsoLength.toFixed(3)), legLength: Number(legLength.toFixed(3)) };
+}
+
 // Imported items join the list without replacing any: a taken name gets " (2)", " (3)"…, and an exact copy of one already kept is skipped.
 function keepBoth<Item extends { name: string }>(kept: Item[], incoming: Item[]): Item[] {
   const result = [...kept];
