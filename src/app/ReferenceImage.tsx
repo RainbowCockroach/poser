@@ -2,7 +2,7 @@
  * A character's reference picture: a flat, see-through image standing just in front of it, facing the flat front
  * view. It starts as tall as the character, then keeps its size in meters, so reshaping the character leaves it alone.
  * While it is being placed, dragging the picture moves it, the mouse wheel or a pinch zooms it around the pointer or
- * fingers, and dragging a corner resizes it from the opposite corner (hold Shift to stretch it freely).
+ * fingers, and dragging a corner resizes it from the opposite corner. It always keeps its own proportions.
  * The picture is a local blob URL for this visit only, so it is never saved and undo leaves it alone.
  */
 
@@ -23,8 +23,6 @@ export interface ReferencePicture {
   offset: [number, number];
   // Meters, fixed once chosen, so reshaping the character doesn't move or resize the picture.
   height: number;
-  // Width on top of the picture's own proportions; 1 = undistorted.
-  stretch: number;
   isAdjusting: boolean;
 }
 
@@ -78,7 +76,7 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
   const image = texture.image as HTMLImageElement;
   const aspect = image.width / image.height;
   const height = reference.height;
-  const width = height * aspect * reference.stretch;
+  const width = height * aspect;
   const [characterX, , characterZ] = character.pose.position ?? [0, 0, 0];
   const center = new Vector3(characterX + reference.offset[0], height / 2 + reference.offset[1], characterZ + DISTANCE_IN_FRONT_OF_CHARACTER);
   // Fingers need bigger corners than a mouse.
@@ -92,12 +90,11 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
     return raycaster.ray.intersectPlane(plane, new Vector3());
   };
 
-  const place = (newCenter: Vector3, newWidth: number, newHeight: number) => {
+  const place = (newCenter: Vector3, newHeight: number) => {
     onChange({
       ...reference,
       offset: [roundToThousandths(newCenter.x - characterX), roundToThousandths(newCenter.y - newHeight / 2)],
       height: roundToThousandths(newHeight),
-      stretch: roundToThousandths(newWidth / (newHeight * aspect)),
     });
   };
 
@@ -136,7 +133,7 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
     // A second finger landing on the picture joins the gesture already running (its window listener), not a new one.
     if (isDragging.current) return;
     const fingers = new Map([[event.pointerId, { clientX: event.nativeEvent.clientX, clientY: event.nativeEvent.clientY }]]);
-    let placed = { center: center.clone(), width, height };
+    let placed = { center: center.clone(), height };
     let start = { ...placed, anchor: center.clone(), spread: 1 };
 
     const measureFingers = () => {
@@ -148,7 +145,7 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
     };
     const restart = () => {
       const measured = measureFingers();
-      if (measured) start = { center: placed.center.clone(), width: placed.width, height: placed.height, ...measured };
+      if (measured) start = { center: placed.center.clone(), height: placed.height, ...measured };
     };
     restart();
 
@@ -164,8 +161,8 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
       if (!measured) return;
       const newHeight = Math.min(MAX_HEIGHT_METERS, Math.max(MIN_HEIGHT_METERS, (start.height * measured.spread) / start.spread));
       const factor = newHeight / start.height;
-      placed = { center: measured.anchor.clone().add(start.center.clone().sub(start.anchor).multiplyScalar(factor)), width: start.width * factor, height: newHeight };
-      place(placed.center, placed.width, placed.height);
+      placed = { center: measured.anchor.clone().add(start.center.clone().sub(start.anchor).multiplyScalar(factor)), height: newHeight };
+      place(placed.center, placed.height);
     };
     const handleEnd = (endEvent: PointerEvent) => {
       if (!fingers.delete(endEvent.pointerId)) return;
@@ -195,20 +192,18 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
     const pixels = deltaMode === 1 ? deltaY * WHEEL_LINE_PIXELS : deltaY;
     const newHeight = Math.min(MAX_HEIGHT_METERS, Math.max(MIN_HEIGHT_METERS, height * Math.exp(-pixels * WHEEL_ZOOM_SPEED)));
     const factor = newHeight / height;
-    place(pointer.clone().add(center.clone().sub(pointer).multiplyScalar(factor)), width * factor, newHeight);
+    place(pointer.clone().add(center.clone().sub(pointer).multiplyScalar(factor)), newHeight);
   };
 
   const resizeFromCorner = (event: ThreeEvent<PointerEvent>, signX: number, signY: number) => {
     const opposite = new Vector3(center.x - (signX * width) / 2, center.y - (signY * height) / 2, center.z);
-    startDrag(event, (movement, moveEvent) => {
-      let newWidth = Math.max(MIN_SIDE_METERS, width + signX * movement.x);
-      let newHeight = Math.min(MAX_HEIGHT_METERS, Math.max(MIN_HEIGHT_METERS, height + signY * movement.y));
-      if (!moveEvent.shiftKey) {
-        const factor = Math.min(MAX_HEIGHT_METERS / height, Math.max(MIN_HEIGHT_METERS / height, Math.max(newWidth / width, newHeight / height)));
-        newWidth = width * factor;
-        newHeight = height * factor;
-      }
-      place(opposite.clone().add(new Vector3((signX * newWidth) / 2, (signY * newHeight) / 2, 0)), newWidth, newHeight);
+    startDrag(event, (movement) => {
+      const pulledWidth = Math.max(MIN_SIDE_METERS, width + signX * movement.x);
+      const pulledHeight = height + signY * movement.y;
+      const factor = Math.min(MAX_HEIGHT_METERS / height, Math.max(MIN_HEIGHT_METERS / height, Math.max(pulledWidth / width, pulledHeight / height)));
+      const newWidth = width * factor;
+      const newHeight = height * factor;
+      place(opposite.clone().add(new Vector3((signX * newWidth) / 2, (signY * newHeight) / 2, 0)), newHeight);
     });
   };
 

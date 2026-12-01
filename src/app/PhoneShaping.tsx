@@ -178,10 +178,9 @@ export function ShapingScreen({ character, measure, onPickMeasure, onUpdateChara
   const pictureAdjustables: Adjustable[] = reference
     ? [
         { key: 'opacity', label: 'Opacity', chipLabel: 'Opacity', min: 0.1, max: 1, fineStep: 0.05, bigStep: 0.1, value: reference.opacity, text: `${Math.round(reference.opacity * 100)}%`, onChange: (opacity) => setReference({ opacity }) },
-        { key: 'height', label: 'Picture height', chipLabel: 'Height', min: 0.1, max: 20, fineStep: 0.01, bigStep: 0.05, value: reference.height, text: `${Math.round(reference.height * 100)} cm`, onChange: (height) => setReference({ height }) },
-        { key: 'stretch', label: 'Picture width', chipLabel: 'Width', min: 0.5, max: 2, fineStep: 0.01, bigStep: 0.05, value: reference.stretch, text: `${reference.stretch.toFixed(2)}×`, onChange: (stretch) => setReference({ stretch }) },
-        { key: 'left', label: 'Left / right', chipLabel: '↔', min: -5, max: 5, fineStep: 0.005, bigStep: 0.05, value: reference.offset[0], text: `${Math.round(reference.offset[0] * 100)} cm`, onChange: (x) => setReference({ offset: [x, reference.offset[1]] }) },
-        { key: 'up', label: 'Up / down', chipLabel: '↕', min: -5, max: 5, fineStep: 0.005, bigStep: 0.05, value: reference.offset[1], text: `${Math.round(reference.offset[1] * 100)} cm`, onChange: (y) => setReference({ offset: [reference.offset[0], y] }) },
+        { key: 'height', label: 'Picture size (its height)', chipLabel: 'Size', min: 0.1, max: 20, fineStep: 0.01, bigStep: 0.05, value: reference.height, text: `${Math.round(reference.height * 100)} cm`, onChange: (height) => setReference({ height }) },
+        { key: 'left', label: 'Left / right', chipLabel: 'Move X', min: -5, max: 5, fineStep: 0.005, bigStep: 0.05, value: reference.offset[0], text: `${Math.round(reference.offset[0] * 100)} cm`, onChange: (x) => setReference({ offset: [x, reference.offset[1]] }) },
+        { key: 'up', label: 'Up / down', chipLabel: 'Move Y', min: -5, max: 5, fineStep: 0.005, bigStep: 0.05, value: reference.offset[1], text: `${Math.round(reference.offset[1] * 100)} cm`, onChange: (y) => setReference({ offset: [reference.offset[0], y] }) },
       ]
     : [];
 
@@ -204,7 +203,7 @@ export function ShapingScreen({ character, measure, onPickMeasure, onUpdateChara
     event.target.value = '';
     if (!file) return;
     if (reference) URL.revokeObjectURL(reference.url);
-    onUpdateReference(character.id, { url: URL.createObjectURL(file), opacity: reference?.opacity ?? 0.6, offset: [0, 0], height: profile.heightCm / 100, stretch: 1, isAdjusting: true });
+    onUpdateReference(character.id, { url: URL.createObjectURL(file), opacity: reference?.opacity ?? 0.6, offset: [0, 0], height: profile.heightCm / 100, isAdjusting: true });
   };
 
   return (
@@ -254,7 +253,7 @@ export function ShapingScreen({ character, measure, onPickMeasure, onUpdateChara
                 <button className="is-action" onClick={() => filePicker.current?.click()}>
                   Change…
                 </button>
-                <button className="is-action" onClick={() => setReference({ offset: [0, 0], height: profile.heightCm / 100, stretch: 1 })}>
+                <button className="is-action" onClick={() => setReference({ offset: [0, 0], height: profile.heightCm / 100 })}>
                   Fit
                 </button>
               </>

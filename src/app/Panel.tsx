@@ -860,7 +860,7 @@ function BodyCard({ selected, onUpdateCharacter, onUpdateReference, onRemoveChar
     const file = event.target.files?.[0];
     if (!file) return;
     if (selected.reference) URL.revokeObjectURL(selected.reference.url);
-    onUpdateReference(selected.id, { url: URL.createObjectURL(file), opacity: selected.reference?.opacity ?? 0.6, offset: [0, 0], height: profile.heightCm / 100, stretch: 1, isAdjusting: true });
+    onUpdateReference(selected.id, { url: URL.createObjectURL(file), opacity: selected.reference?.opacity ?? 0.6, offset: [0, 0], height: profile.heightCm / 100, isAdjusting: true });
   };
   const reference = selected.reference;
   const setReference = (change: Partial<ReferencePicture>) => onUpdateReference(selected.id, { ...reference!, ...change });
@@ -891,7 +891,7 @@ function BodyCard({ selected, onUpdateCharacter, onUpdateReference, onRemoveChar
       <h3>Reference image</h3>
       <p className="hint">
         A picture to shape the character against, laid over it at its height; it then keeps its size while you reshape the character. Turn on "Adjust on canvas" to drag the picture, zoom it with the mouse wheel, or pull a
-        corner to resize it (Shift stretches it). The flat front view lines them up.
+        corner to resize it. The flat front view lines them up.
       </p>
       <div className="row">
         <label className="button">
@@ -908,11 +908,10 @@ function BodyCard({ selected, onUpdateCharacter, onUpdateReference, onRemoveChar
             <button className={reference.isAdjusting ? 'is-active' : ''} aria-pressed={reference.isAdjusting} onClick={() => setReference({ isAdjusting: !reference.isAdjusting })}>
               Adjust on canvas
             </button>
-            <button onClick={() => setReference({ offset: [0, 0], height: profile.heightCm / 100, stretch: 1 })}>Fit to character</button>
+            <button onClick={() => setReference({ offset: [0, 0], height: profile.heightCm / 100 })}>Fit to character</button>
           </div>
           <Slider label="Opacity" min={0.1} max={1} step={0.05} value={reference.opacity} onChange={(opacity) => setReference({ opacity })} />
           <Slider label="Image height" unit=" cm" min={20} max={500} step={1} value={Math.round(reference.height * 100)} onChange={(centimeters) => setReference({ height: centimeters / 100 })} />
-          <Slider label="Width" unit="×" min={0.5} max={2} step={0.01} value={reference.stretch} onChange={(stretch) => setReference({ stretch })} />
           <Slider label="Left / right" unit=" m" min={-2} max={2} step={0.005} value={reference.offset[0]} onChange={(x) => setReference({ offset: [x, reference.offset[1]] })} />
           <Slider label="Up / down" unit=" m" min={-2} max={2} step={0.005} value={reference.offset[1]} onChange={(y) => setReference({ offset: [reference.offset[0], y] })} />
           <button
