@@ -847,9 +847,11 @@ export function App() {
             }}
             onPose={(id, pose, gestureKey) => updateCharacter(id, { pose }, gestureKey)}
             onUpdateReference={updateReference}
+            // While shaping the body still catches presses so nothing gets posed; only phones pick a measure from a tap.
             onTapPart={
               shapingCharacter
                 ? (characterId, bone, clientX, clientY) => {
+                    if (!isPhoneLayout) return;
                     const part = bodyPartOfBone(bone, buildRig(shapingCharacter.profile).bones.map((entry) => entry.name));
                     setBodyPart(part && { ...part, characterId, clientX, clientY, isChoosing: true });
                   }
