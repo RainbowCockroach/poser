@@ -158,6 +158,10 @@ no wheel or middle button), so extra buttons and keys are only faster ways.
     part and motion chips, the shaping ruler, "Copy to other hand" and "Save shape…" (`poser.hand/1`: finger angles
     in left-hand terms, which mean the same on the right). Saved shapes show in Presets › Hands, go into the
     backup file, and Import takes `.hand.json` files. Outside hand editing a press on a finger grabs the whole hand.
+23. ✅ Shaping mode on computers too: the Model tab is the short phone card (name, color, keep or share) everywhere,
+    and "Shape the body" opens the same shaping mode, its controls in a panel where the card was (like hand
+    editing), arrow keys changing the value and Esc leaving. The reference picture and the height ruler show only in
+    this mode.
 
 ## Sources
 

@@ -1525,6 +1525,49 @@ select,
   }
 }
 
+/* Wider screens: the shaping controls take the card's place too, and the Body / Picture switch heads the panel. */
+@media (min-width: 761px) {
+  .shaping-controls.body-controls {
+    top: 64px;
+    right: 10px;
+    bottom: auto;
+    left: auto;
+    width: 320px;
+    padding-top: 12px;
+    border-radius: 14px;
+    transform: none;
+    box-shadow: 0 6px 24px #0002;
+  }
+
+  .body-controls .shaping-chips {
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+
+  .body-controls .shaping-switch {
+    position: static;
+    margin: 0 12px 10px;
+    box-shadow: none;
+  }
+
+  .body-controls .shaping-switch button {
+    flex: 1;
+  }
+}
+
+/* Hints worded for a finger or for a mouse; a touch laptop gets the mouse wording. */
+@media (hover: none) {
+  .for-mouse {
+    display: none;
+  }
+}
+
+@media (hover: hover) {
+  .for-touch {
+    display: none;
+  }
+}
+
 /* Hand shapes scroll sideways in one row, so the hand keeps most of the screen. */
 .hand-shape-strip {
   display: flex;

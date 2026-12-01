@@ -1,9 +1,11 @@
 /*
- * Shaping a character on a phone. The Model tab stays short (name, color, keep or share) and its "Shape the body"
- * button opens a full-screen shaping screen: only that character, flat colors, framed head to feet, one row of
- * measure chips that only react to taps, and one fixed row that changes the value (− / + in fine steps, hold to
- * repeat; the ruler in big steps for a sideways drag; tap the number to type). "Picture" turns the same screen into
+ * Shaping a character's body, on phones and computers alike. The Model tab stays short (name, color, keep or share)
+ * and its "Shape the body" button opens the shaping mode: only that character, flat colors, framed head to feet,
+ * measure chips that only react to taps, and one row that changes the value (− / + in fine steps, hold to repeat;
+ * the ruler in big steps for a sideways drag; tap the number to type). "Picture" turns the same controls into
  * placing the reference picture. App hides the rest of the interface and picks measures from taps on the body.
+ * On phones the controls are a bar at the bottom; on wider screens a panel where the card was, like hand editing.
+ * Keys: arrows change the value (Shift for big steps), Esc leaves.
  */
 
 // #region Setup
@@ -99,7 +101,7 @@ export function measureLabel(key: MeasureKey) {
   return MEASURES.find((measure) => measure.key === key)!.label;
 }
 
-interface PhoneBodyCardProps {
+interface BodyCardProps {
   selected: SceneCharacter;
   onStartShaping: (id: string) => void;
   onUpdateCharacter: (id: string, change: Partial<SceneCharacter>) => void;
@@ -108,7 +110,7 @@ interface PhoneBodyCardProps {
   onSaveToMyCharacters: () => void;
 }
 
-export function PhoneBodyCard({ selected, onStartShaping, onUpdateCharacter, onRemoveCharacter, onShareCharacter, onSaveToMyCharacters }: PhoneBodyCardProps) {
+export function BodyCard({ selected, onStartShaping, onUpdateCharacter, onRemoveCharacter, onShareCharacter, onSaveToMyCharacters }: BodyCardProps) {
   const { profile } = selected;
   const downloadProfile = () => {
     const link = document.createElement('a');
@@ -121,7 +123,7 @@ export function PhoneBodyCard({ selected, onStartShaping, onUpdateCharacter, onR
   return (
     <>
       <button className="shape-body-button" onClick={() => onStartShaping(selected.id)}>
-        Shape the body <small>· {profile.heightCm} cm · full screen</small>
+        Shape the body <small>· {profile.heightCm} cm</small>
       </button>
       <label className="field">
         Name
@@ -188,6 +190,25 @@ export function ShapingScreen({ character, measure, onPickMeasure, onUpdateChara
   const adjustables = isPlacingPicture ? pictureAdjustables : shapeAdjustables;
   const active = adjustables.find((entry) => entry.key === activeKey) ?? adjustables[0];
 
+  const latestKeys = useRef({ active, onDone });
+  latestKeys.current = { active, onDone };
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || event.metaKey || event.ctrlKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 'escape') return latestKeys.current.onDone();
+      const direction = { arrowup: 1, arrowright: 1, arrowdown: -1, arrowleft: -1 }[key];
+      const adjustable = latestKeys.current.active;
+      if (!direction || !adjustable) return;
+      event.preventDefault();
+      const next = adjustable.value + direction * (event.shiftKey ? adjustable.bigStep : adjustable.fineStep);
+      adjustable.onChange(roundToStep(Math.min(adjustable.max, Math.max(adjustable.min, next)), adjustable.fineStep));
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, []);
+
   // A measure picked by tapping the body may be off to the side of the chip row.
   useEffect(() => {
     chips.current?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
@@ -221,7 +242,7 @@ export function ShapingScreen({ character, measure, onPickMeasure, onUpdateChara
         </button>
         <input ref={filePicker} type="file" accept="image/*" onChange={pickPicture} hidden />
       </div>
-      <div className="shaping-controls">
+      <div className="shaping-controls body-controls">
         <div className="shaping-switch" role="tablist" aria-label="What to adjust">
           <button role="tab" aria-selected={!isPictureSide} className={isPictureSide ? '' : 'is-active'} onClick={() => switchSide(false)}>
             Body
@@ -235,7 +256,15 @@ export function ShapingScreen({ character, measure, onPickMeasure, onUpdateChara
             Add reference image
           </button>
         )}
-        {isPlacingPicture && <p className="shaping-hint">One finger moves the picture · pinch zooms · corners resize</p>}
+        {isPlacingPicture && (
+          <p className="shaping-hint">
+            <span className="for-touch">One finger moves the picture · pinch zooms · corners resize</span>
+            <span className="for-mouse">Drag the picture to move it · the wheel zooms · corners resize</span>
+          </p>
+        )}
+        {!isPictureSide && (
+          <p className="shaping-hint for-mouse">Click the body to pick what to change · arrow keys change it · Esc leaves</p>
+        )}
         {!isAddingPicture && (
           <div className="shaping-chips" ref={chips}>
             {adjustables.map((entry) => (

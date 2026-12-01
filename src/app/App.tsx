@@ -34,7 +34,7 @@ import { partOfBone, pinOfBone, useDragPosing, type TouchTarget } from './useDra
 import { holdHands } from '../core/holding';
 import { Handles } from './Handles';
 import { ReferenceImage, type ReferencePicture } from './ReferenceImage';
-import { bodyPartOfBone, measureLabel, ShapingScreen, type MeasureKey } from './PhoneShaping';
+import { bodyPartOfBone, measureLabel, ShapingScreen, type MeasureKey } from './BodyShaping';
 import { HandScreen, type HandPart } from './HandEditing';
 import type { HandShapeFile } from '../core/hands';
 import type { ReachMotion } from '../core/reach';
@@ -228,7 +228,7 @@ export function App() {
 
   const [mode, setMode] = useState<Mode>('pose');
   const [isPhoneLayout, setIsPhoneLayout] = useState(() => matchMedia(PHONE_LAYOUT_QUERY).matches);
-  // The full-screen shaping screen (PhoneShaping.tsx) shows only this character; the rest of the interface hides.
+  // The shaping mode (BodyShaping.tsx) shows only this character; the rest of the interface hides.
   const [shapingId, setShapingId] = useState<string | null>(null);
   const [shapingMeasure, setShapingMeasure] = useState<MeasureKey>('heightCm');
   const frontViewBeforeShaping = useRef(false);
@@ -613,8 +613,8 @@ export function App() {
       return;
     }
     if (isTyping || event.altKey) return;
-    // Hand editing has its own keys (HandEditing.tsx).
-    if (handCharacter) return;
+    // Hand editing and shaping have their own keys (HandEditing.tsx, BodyShaping.tsx).
+    if (handCharacter || shapingCharacter) return;
 
     if (key === 'escape') {
       if (touchPick) setTouchPick(null);
@@ -788,8 +788,8 @@ export function App() {
             handFocus={handCharacter ? handEditing!.side : null}
             onEditHand={startHandEditing}
             onPickHandPart={setHandPart}
-            isPanelHidden={isCleanView || !!shapingCharacter}
-            isShowingReference={!!shapingCharacter || (!isPhoneLayout && mode === 'body' && !handCharacter)}
+            isPanelHidden={isCleanView}
+            isShowingReference={!!shapingCharacter}
             background={background}
             selected={selected}
             selectedLightId={mode === 'light' ? selectedLightId : null}
@@ -879,7 +879,8 @@ export function App() {
           canUndo={scene.past.length > 0}
           canRedo={scene.future.length > 0}
           onTravel={travel}
-          onDone={stopShaping}
+          // Esc with the body part menu open closes only the menu; its backdrop covers Done, so a click can't get here.
+          onDone={() => (bodyPart?.isChoosing ? setBodyPart({ ...bodyPart, isChoosing: false }) : stopShaping())}
         />
       )}
       {handCharacter && handEditing && (
@@ -1054,7 +1055,6 @@ export function App() {
         onToggleLock={toggleLock}
         onSelectControl={setSelectedControl}
         onUpdateCharacter={updateCharacter}
-        onUpdateReference={updateReference}
         isPhoneLayout={isPhoneLayout}
         onStartShaping={startShaping}
         onEditHand={(side) => selected && startHandEditing(selected.id, side)}
@@ -1126,7 +1126,7 @@ interface StageProps {
   onUpdateReference: (id: string, reference: ReferencePicture | undefined) => void;
   // Only the shaping character, flat colors, no grid or name label.
   isShaping: boolean;
-  // Reference pictures are for shaping the body (the phone shaping screen, the computer Model tab); posing never shows them.
+  // Reference pictures are for shaping the body (BodyShaping.tsx); posing never shows them.
   isShowingReference: boolean;
   // Set while shaping: a tap on a body part picks what to change instead of posing it.
   onTapPart: ((characterId: string, bone: string, clientX: number, clientY: number) => void) | null;
@@ -1134,7 +1134,7 @@ interface StageProps {
   handFocus: 'l' | 'r' | null;
   onEditHand: (characterId: string, side: 'l' | 'r') => void;
   onPickHandPart: (part: HandPart) => void;
-  // No objects list or card over the stage (clean view, shaping), so the picture uses the whole width.
+  // No objects list or card over the stage (clean view), so the picture uses the whole width.
   isPanelHidden: boolean;
 }
 
@@ -1145,9 +1145,10 @@ function Stage(props: StageProps) {
   // Start far enough back that everyone fits, even on a narrow phone held upright. Later the camera is the user's.
   // Recomputed only when a whole scene is opened (file or share link), so normal editing never moves the camera.
   const isWide = viewportWidth > WIDE_STAGE_PIXELS && !props.isPanelHidden;
-  // Hand editing has no objects list, and its controls sit where the card does.
-  const coveredLeft = isWide && !props.handFocus ? RAIL_SPACE_PIXELS : 0;
-  const coveredRight = isWide && (!props.isCardFolded || props.handFocus) ? CARD_SPACE_PIXELS : 0;
+  // Hand editing and shaping have no objects list, and their controls sit where the card does.
+  const isOwnControls = !!props.handFocus || props.isShaping;
+  const coveredLeft = isWide && !isOwnControls ? RAIL_SPACE_PIXELS : 0;
+  const coveredRight = isWide && (!props.isCardFolded || isOwnControls) ? CARD_SPACE_PIXELS : 0;
   const startDistance = useMemo(() => {
     const halfSpread = Math.max(0, ...characters.map((character) => Math.abs(character.pose.position?.[0] ?? 0))) + 0.6;
     const freeWidth = viewportWidth - coveredLeft - coveredRight;
@@ -1357,7 +1358,7 @@ function Stage(props: StageProps) {
     link.click();
     props.onExported();
   }, [exportRequest]);
-  const leftmost = Math.min(0, ...characters.map((character) => character.pose.position?.[0] ?? 0));
+  const leftmost = Math.min(...characters.map((character) => character.pose.position?.[0] ?? 0));
   // Framed once per character, so reshaping it against a reference picture doesn't zoom the flat view along with it.
   const { focusX, focusHeight } = useMemo(
     () => ({ focusX: selected?.pose.position?.[0] ?? 0, focusHeight: selected ? selected.profile.heightCm / 100 : 1.7 }),
@@ -1386,23 +1387,26 @@ function Stage(props: StageProps) {
       <PropMeshes props={props.sceneProps} selectedPropId={props.selectedPropId} isExporting={isExporting} onSelect={props.onSelectProp} onMove={props.onMoveProp} onTurn={props.onTurnProp} />
       <Grid visible={isShowingGuides && !props.isShaping && !props.handFocus} infiniteGrid cellSize={0.1} sectionSize={1} cellColor="#c9ccd6" sectionColor="#9aa0b3" fadeDistance={25} position={[0, 0.001, 0]} />
 
-      <group visible={isShowingGuides && !props.handFocus} position={[leftmost - 0.7, 0, -0.3]}>
-        <mesh position={[0, RULER_HEIGHT_METERS / 2, 0]}>
-          <boxGeometry args={[0.008, RULER_HEIGHT_METERS, 0.008]} />
-          <meshBasicMaterial color="#6b7085" />
-        </mesh>
-        {rulerTicks.map((centimeters) => (
-          <mesh key={centimeters} position={[0.03, centimeters / 100, 0]}>
-            <boxGeometry args={[centimeters % 50 === 0 ? 0.08 : 0.04, 0.004, 0.004]} />
+      {/* The height ruler is for shaping the body only; its labels are page elements, so it must not mount at all. */}
+      {props.isShaping && (
+        <group visible={isShowingGuides} position={[leftmost - 0.7, 0, -0.3]}>
+          <mesh position={[0, RULER_HEIGHT_METERS / 2, 0]}>
+            <boxGeometry args={[0.008, RULER_HEIGHT_METERS, 0.008]} />
             <meshBasicMaterial color="#6b7085" />
-            {centimeters % 50 === 0 && !fisheyeView.isOn && !props.handFocus && (
-              <Html position={[0.08, 0, 0]} center={false} className="ruler-label" zIndexRange={[1, 0]}>
-                {centimeters} cm
-              </Html>
-            )}
           </mesh>
-        ))}
-      </group>
+          {rulerTicks.map((centimeters) => (
+            <mesh key={centimeters} position={[0.03, centimeters / 100, 0]}>
+              <boxGeometry args={[centimeters % 50 === 0 ? 0.08 : 0.04, 0.004, 0.004]} />
+              <meshBasicMaterial color="#6b7085" />
+              {centimeters % 50 === 0 && !fisheyeView.isOn && (
+                <Html position={[0.08, 0, 0]} center={false} className="ruler-label" zIndexRange={[1, 0]}>
+                  {centimeters} cm
+                </Html>
+              )}
+            </mesh>
+          ))}
+        </group>
+      )}
 
       {characters.map((character) => (
         <group key={character.id} visible={!character.isHidden}>

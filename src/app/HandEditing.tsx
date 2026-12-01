@@ -14,7 +14,7 @@ import type { CharacterProfile } from '../core/rig';
 import { DEFAULT_LIGHTS } from '../core/lights';
 import { applyFingers, copyHandToOtherSide, curlFingers, fingersCurl, fingersSpread, HAND_SHAPES, readFingers, spreadFingers, type FingerAngles, type HandShapeFile } from '../core/hands';
 import { Tile, THUMBNAIL_PIXELS, type ThumbnailRequest } from './Thumbnail';
-import { AdjustRow, type Adjustable } from './PhoneShaping';
+import { AdjustRow, type Adjustable } from './BodyShaping';
 import type { SceneCharacter } from './App';
 // #endregion
 

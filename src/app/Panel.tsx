@@ -19,9 +19,8 @@ import { buildRig, DEFAULT_PROFILE, normalizeProfile, type CharacterProfile } fr
 import { DEFAULT_LIGHTS, LIGHT_PRESETS, MAX_INTENSITY, newLight, placementOf, positionFromPlacement, type LightKind, type LightPlacement, type SceneLight } from '../core/lights';
 import { newProp, PROP_KINDS, propBoxes, MAX_PROP_SIZE, MIN_PROP_SIZE, type PropKind } from '../core/props';
 import type { PropEntry } from './Props';
-import type { ReferencePicture } from './ReferenceImage';
 import { ColorPicker } from './ColorPicker';
-import { AdjustRow, PhoneBodyCard } from './PhoneShaping';
+import { AdjustRow, BodyCard } from './BodyShaping';
 import { handShapePicture } from './HandEditing';
 import { motionWords, partName } from './labels';
 import { Outliner, type ObjectRef } from './Outliner';
@@ -60,21 +59,6 @@ const MESSAGE_MILLISECONDS = 5000;
 // Only so nothing gets lost far off the stage; F still brings any selected object back into view.
 const MAX_PLACE_METERS = 100;
 const MIN_LIGHT_DISTANCE = 0.3;
-// Same order as the phone shaping screen. Torso and legs share the height below the chin, so they are one slider.
-const PROPORTION_SLIDERS: { key: keyof CharacterProfile['proportions'] | 'torsoLegRatio'; label: string; min: number; max: number; step: number }[] = [
-  { key: 'headsTall', label: 'Heads tall', min: 2, max: 9, step: 0.1 },
-  { key: 'neckLength', label: 'Neck length', min: 0.3, max: 2, step: 0.05 },
-  { key: 'shoulderWidth', label: 'Shoulder width', min: 0.6, max: 1.8, step: 0.05 },
-  { key: 'torsoLegRatio', label: 'Torso / legs (more = longer torso)', min: 0.4, max: 2.5, step: 0.01 },
-  { key: 'hipWidth', label: 'Hip width', min: 0.6, max: 1.8, step: 0.05 },
-  { key: 'armLength', label: 'Arm length', min: 0.6, max: 1.6, step: 0.05 },
-  { key: 'handSize', label: 'Hand size', min: 0.6, max: 1.6, step: 0.05 },
-  { key: 'footSize', label: 'Foot size', min: 0.6, max: 1.6, step: 0.05 },
-];
-// Must match STANDARD_TORSO_HEADS and STANDARD_LEG_HEADS in core/rig.ts.
-const TORSO_WEIGHT = 2.25;
-const LEG_WEIGHT = 3.9;
-
 // "Select" lists every part, for hands and other parts hidden behind other bodies in a crowded scene.
 const MIDLINE_PARTS = ['pelvis', 'lumbar', 'thoracic', 'neck'];
 const SIDED_PART_GROUPS: { title: string; parts: string[] }[] = [
@@ -108,11 +92,6 @@ interface BackupFile {
   hands?: HandShapeFile[];
 }
 
-const BUILD_SLIDERS: { key: keyof CharacterProfile['build']; label: string; min: number; max: number; step: number }[] = [
-  { key: 'weight', label: 'Weight (thin – heavy)', min: -1, max: 1, step: 0.05 },
-  { key: 'muscle', label: 'Muscle', min: 0, max: 1, step: 0.05 },
-  { key: 'chest', label: 'Chest', min: 0, max: 1, step: 0.05 },
-];
 // #endregion
 
 // #region Main flow
@@ -153,7 +132,6 @@ interface PanelProps {
   onTogglePin: (pin: Pin) => void;
   onFoldCard: (isFolded: boolean) => void;
   onUpdateCharacter: (id: string, change: Partial<SceneCharacter>) => void;
-  onUpdateReference: (id: string, reference: ReferencePicture | undefined) => void;
   isPhoneLayout: boolean;
   onStartShaping: (id: string) => void;
   onEditHand: (side: 'l' | 'r') => void;
@@ -436,7 +414,6 @@ export function Panel(props: PanelProps) {
   };
 
   const isCharacterMode = mode === 'pose' || mode === 'library' || mode === 'body';
-  const isTouchBody = props.isPhoneLayout && mode === 'body' && !!selected && !selected.isLocked;
   const saveToMyCharacters = () => {
     if (!selected) return;
     const isReplacing = myCharacters.some((entry) => entry.name === selected.profile.name);
@@ -675,15 +652,7 @@ export function Panel(props: PanelProps) {
               onChangeHandSide={setPresetsHandSide}
             />
           )}
-          {isTouchBody && selected && (
-            <PhoneBodyCard
-              {...props}
-              selected={selected}
-              onShareCharacter={() => share('character', selected.profile, selected.profile.name)}
-              onSaveToMyCharacters={saveToMyCharacters}
-            />
-          )}
-          {!isTouchBody && selected && !selected.isLocked && mode === 'body' && (
+          {selected && !selected.isLocked && mode === 'body' && (
             <BodyCard
               {...props}
               selected={selected}
@@ -1012,106 +981,6 @@ function LibraryCard({ selected, onUpdateCharacter, myPoses, onApplyPose, onSave
   );
 }
 
-interface BodyCardProps extends PanelProps {
-  selected: SceneCharacter;
-  onShareCharacter: () => void;
-  onSaveToMyCharacters: () => void;
-}
-
-function BodyCard({ selected, onUpdateCharacter, onUpdateReference, onRemoveCharacter, onShareCharacter, onSaveToMyCharacters, isFrontView, onToggleFrontView }: BodyCardProps) {
-  const { profile } = selected;
-  const setProfile = (change: Partial<CharacterProfile>) => onUpdateCharacter(selected.id, { profile: { ...profile, ...change } });
-
-  const downloadProfile = () => {
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([JSON.stringify(profile, null, 2)], { type: 'application/json' }));
-    link.download = `${profile.name.toLowerCase().replace(/\s+/g, '-')}.oc.json`;
-    link.click();
-    URL.revokeObjectURL(link.href);
-  };
-
-  const pickReference = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    if (selected.reference) URL.revokeObjectURL(selected.reference.url);
-    onUpdateReference(selected.id, { url: URL.createObjectURL(file), opacity: selected.reference?.opacity ?? 0.6, offset: [0, 0], height: profile.heightCm / 100, isAdjusting: true });
-  };
-  const reference = selected.reference;
-  const setReference = (change: Partial<ReferencePicture>) => onUpdateReference(selected.id, { ...reference!, ...change });
-
-  return (
-    <>
-      <label className="field">
-        Name
-        <input value={profile.name} onChange={(event) => setProfile({ name: event.target.value })} />
-      </label>
-      <ColorPicker label="Color" value={profile.color} onChange={(color) => setProfile({ color })} />
-      <Slider label="Height" unit=" cm" min={50} max={260} step={1} value={profile.heightCm} onChange={(heightCm) => setProfile({ heightCm })} />
-      {PROPORTION_SLIDERS.map((slider) => (
-        <Slider
-          key={slider.key}
-          label={slider.label}
-          min={slider.min}
-          max={slider.max}
-          step={slider.step}
-          value={slider.key === 'torsoLegRatio' ? Number((profile.proportions.torsoLength / profile.proportions.legLength).toFixed(2)) : profile.proportions[slider.key]}
-          onChange={(value) => setProfile({ proportions: slider.key === 'torsoLegRatio' ? withTorsoLegRatio(profile.proportions, value) : { ...profile.proportions, [slider.key]: value } })}
-        />
-      ))}
-      {BUILD_SLIDERS.map((slider) => (
-        <Slider key={slider.key} label={slider.label} min={slider.min} max={slider.max} step={slider.step} value={profile.build[slider.key]} onChange={(value) => setProfile({ build: { ...profile.build, [slider.key]: value } })} />
-      ))}
-
-      <h3>Reference image</h3>
-      <p className="hint">
-        A picture to shape the character against, laid over it at its height; it then keeps its size while you reshape the character. Turn on "Adjust on canvas" to drag the picture, zoom it with the mouse wheel, or pull a
-        corner to resize it. The flat front view lines them up.
-      </p>
-      <div className="row">
-        <label className="button">
-          Choose image
-          <input type="file" accept="image/*" onChange={pickReference} hidden />
-        </label>
-        <button className={isFrontView ? 'is-active' : ''} aria-pressed={isFrontView} onClick={onToggleFrontView}>
-          Flat front view
-        </button>
-      </div>
-      {reference && (
-        <>
-          <div className="row">
-            <button className={reference.isAdjusting ? 'is-active' : ''} aria-pressed={reference.isAdjusting} onClick={() => setReference({ isAdjusting: !reference.isAdjusting })}>
-              Adjust on canvas
-            </button>
-            <button onClick={() => setReference({ offset: [0, 0], height: profile.heightCm / 100 })}>Fit to character</button>
-          </div>
-          <Slider label="Opacity" min={0.1} max={1} step={0.05} value={reference.opacity} onChange={(opacity) => setReference({ opacity })} />
-          <Slider label="Image height" unit=" cm" min={20} max={500} step={1} value={Math.round(reference.height * 100)} onChange={(centimeters) => setReference({ height: centimeters / 100 })} />
-          <Slider label="Left / right" unit=" m" min={-2} max={2} step={0.005} value={reference.offset[0]} onChange={(x) => setReference({ offset: [x, reference.offset[1]] })} />
-          <Slider label="Up / down" unit=" m" min={-2} max={2} step={0.005} value={reference.offset[1]} onChange={(y) => setReference({ offset: [reference.offset[0], y] })} />
-          <button
-            onClick={() => {
-              URL.revokeObjectURL(reference.url);
-              onUpdateReference(selected.id, undefined);
-            }}
-          >
-            Remove image
-          </button>
-        </>
-      )}
-
-      <h3>Keep or share</h3>
-      <div className="row">
-        <button onClick={onSaveToMyCharacters}>Save to My characters</button>
-        <button onClick={downloadProfile}>Download character</button>
-        <button onClick={onShareCharacter}>Share link</button>
-        <button className="danger" onClick={() => onRemoveCharacter(selected.id)}>
-          Remove {profile.name}
-        </button>
-      </div>
-    </>
-  );
-}
-
 function PropCard({ prop, onChangeProps, onToggleLock, onRemoveObject }: PanelProps & { prop: PropEntry }) {
   const updateProp = (change: Partial<PropEntry>) =>
     onChangeProps((list) => list.map((entry) => (entry.id === prop.id ? { ...entry, ...change } : entry)), `prop:${prop.id}:${Object.keys(change).join()}`);
@@ -1355,13 +1224,6 @@ function ImageExport({ onExport }: { onExport: (request: ExportRequest) => void 
 
 // #region Helpers
 // Keeps the torso and legs' combined share of the height, so the neck and head stay as they are.
-function withTorsoLegRatio(proportions: CharacterProfile['proportions'], ratio: number): CharacterProfile['proportions'] {
-  const combined = TORSO_WEIGHT * proportions.torsoLength + LEG_WEIGHT * proportions.legLength;
-  const legLength = Math.min(1.8, Math.max(0.6, combined / (TORSO_WEIGHT * ratio + LEG_WEIGHT)));
-  const torsoLength = Math.min(1.6, Math.max(0.6, (combined - LEG_WEIGHT * legLength) / TORSO_WEIGHT));
-  return { ...proportions, torsoLength: Number(torsoLength.toFixed(3)), legLength: Number(legLength.toFixed(3)) };
-}
-
 // Imported items join the list without replacing any: a taken name gets " (2)", " (3)"…, and an exact copy of one already kept is skipped.
 function keepBoth<Item extends { name: string }>(kept: Item[], incoming: Item[]): Item[] {
   const result = [...kept];
