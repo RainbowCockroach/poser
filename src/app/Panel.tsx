@@ -2,7 +2,7 @@
  * Everything on top of the stage: the top bar (file menu, objects list on phones, undo), the objects list and the
  * card for the selected object (on the right, a bottom sheet on phones). Card actions are icon tools (Tool, below).
  * Pose mode shows only the selected body part; with none selected it shows whole-pose actions. Exact numbers,
- * the body part list and placing by numbers sit behind "More".
+ * mirroring and placing by numbers sit behind "More".
  * Joint sliders only allow the range a real body can do (limits live in core/pose.ts); labels are in labels.ts.
  * "My poses", "My hand shapes" and "My characters" are kept in this browser (localStorage); download one to share it.
  * Export > File puts the scene and those lists in one "poser.backup/1" file, and Import brings them all back.
@@ -74,7 +74,6 @@ const LEG_WEIGHT = 3.9;
 
 // "Select" lists every part, for hands and other parts hidden behind other bodies in a crowded scene.
 const MIDLINE_PARTS = ['pelvis', 'lumbar', 'thoracic', 'neck'];
-const FINGER_CONTROL_PATTERN = /^(thumb|index|middle|ring|pinky)_/;
 const SIDED_PART_GROUPS: { title: string; parts: string[] }[] = [
   { title: 'Arms', parts: ['shoulder_girdle', 'shoulder', 'elbow', 'wrist'] },
   { title: 'Legs', parts: ['hip', 'knee', 'ankle', 'toes'] },
@@ -864,15 +863,7 @@ function PoseCard(props: PoseCardProps) {
 
       {isShowingMore && (
         <section className="card-section">
-          <h3>Body part</h3>
-          <select value={selectedControl ?? ''} onChange={(event) => onSelectControl(event.target.value || null)} aria-label="Body part">
-            <option value="">— whole body —</option>
-            {Object.keys(CONTROLS).filter((name) => !FINGER_CONTROL_PATTERN.test(name)).map((name) => (
-              <option key={name} value={name}>
-                {partName(name)}
-              </option>
-            ))}
-          </select>
+          <h3>Mirror</h3>
           <div className="row">
             <button onClick={() => setPose(mirrorPose(pose, 'left-to-right'))} title="Copy the left arm and leg onto the right">
               Mirror L → R
@@ -881,15 +872,19 @@ function PoseCard(props: PoseCardProps) {
               Mirror R → L
             </button>
           </div>
-          <h3>Place</h3>
-          <Slider label="left / right" unit=" m" min={-5} max={5} step={0.01} value={position[0]} onChange={(x) => setPose({ position: [x, position[1], position[2]] })} />
-          <Slider label="back / front" unit=" m" min={-5} max={5} step={0.01} value={position[2]} onChange={(z) => setPose({ position: [position[0], position[1], z] })} />
-          <Slider label="up / down" unit=" m" min={-1.5} max={2} step={0.01} value={position[1]} onChange={(y) => setPose({ position: [position[0], y, position[2]] })} />
-          <Slider label="turn around" unit="°" min={-180} max={180} step={1} value={joints.pelvis?.turn ?? 0} onChange={(degrees) => setMotion('pelvis', 'turn', degrees)} />
+          {!selectedControl && (
+            <>
+            <h3>Place</h3>
+            <Slider label="left / right" unit=" m" min={-5} max={5} step={0.01} value={position[0]} onChange={(x) => setPose({ position: [x, position[1], position[2]] })} />
+            <Slider label="back / front" unit=" m" min={-5} max={5} step={0.01} value={position[2]} onChange={(z) => setPose({ position: [position[0], position[1], z] })} />
+            <Slider label="up / down" unit=" m" min={-1.5} max={2} step={0.01} value={position[1]} onChange={(y) => setPose({ position: [position[0], y, position[2]] })} />
+            <Slider label="turn around" unit="°" min={-180} max={180} step={1} value={joints.pelvis?.turn ?? 0} onChange={(degrees) => setMotion('pelvis', 'turn', degrees)} />
+            </>
+          )}
         </section>
       )}
       <button className="more-toggle" onClick={props.onToggleMore} aria-expanded={isShowingMore}>
-        {isShowingMore ? 'Less' : 'More: numbers, body part list, place'}
+        {isShowingMore ? 'Less' : selectedControl ? 'More: numbers, mirror' : 'More: numbers, mirror, place'}
       </button>
     </>
   );
