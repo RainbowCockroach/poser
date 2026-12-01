@@ -890,7 +890,7 @@ function BodyCard({ selected, onUpdateCharacter, onUpdateReference, onRemoveChar
 
       <h3>Reference image</h3>
       <p className="hint">
-        A picture to shape the character against, placed behind it at its height; it then keeps its size while you reshape the character. Turn on "Adjust on canvas" to drag the picture, zoom it with the mouse wheel, or pull a
+        A picture to shape the character against, laid over it at its height; it then keeps its size while you reshape the character. Turn on "Adjust on canvas" to drag the picture, zoom it with the mouse wheel, or pull a
         corner to resize it (Shift stretches it). The flat front view lines them up.
       </p>
       <div className="row">

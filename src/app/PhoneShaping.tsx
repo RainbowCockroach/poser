@@ -174,7 +174,7 @@ export function ShapingScreen({ character, measure, onPickMeasure, onUpdateChara
   const setReference = (change: Partial<ReferencePicture>) => onUpdateReference(character.id, { ...reference!, ...change });
   const pictureAdjustables: Adjustable[] = reference
     ? [
-        { key: 'opacity', label: 'See-through', chipLabel: 'See-through', min: 0.1, max: 1, fineStep: 0.05, bigStep: 0.1, value: reference.opacity, text: `${Math.round(reference.opacity * 100)}%`, onChange: (opacity) => setReference({ opacity }) },
+        { key: 'opacity', label: 'Opacity', chipLabel: 'Opacity', min: 0.1, max: 1, fineStep: 0.05, bigStep: 0.1, value: reference.opacity, text: `${Math.round(reference.opacity * 100)}%`, onChange: (opacity) => setReference({ opacity }) },
         { key: 'height', label: 'Picture height', chipLabel: 'Height', min: 0.1, max: 20, fineStep: 0.01, bigStep: 0.05, value: reference.height, text: `${Math.round(reference.height * 100)} cm`, onChange: (height) => setReference({ height }) },
         { key: 'stretch', label: 'Picture width', chipLabel: 'Width', min: 0.5, max: 2, fineStep: 0.01, bigStep: 0.05, value: reference.stretch, text: `${reference.stretch.toFixed(2)}×`, onChange: (stretch) => setReference({ stretch }) },
         { key: 'left', label: 'Left / right', chipLabel: '↔', min: -5, max: 5, fineStep: 0.005, bigStep: 0.05, value: reference.offset[0], text: `${Math.round(reference.offset[0] * 100)} cm`, onChange: (x) => setReference({ offset: [x, reference.offset[1]] }) },

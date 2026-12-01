@@ -1,6 +1,6 @@
 /*
- * A character's reference picture: a flat image standing behind it, facing the flat front view. It starts as tall
- * as the character, then keeps its size in meters, so reshaping the character leaves it alone.
+ * A character's reference picture: a flat, see-through image standing just in front of it, facing the flat front
+ * view. It starts as tall as the character, then keeps its size in meters, so reshaping the character leaves it alone.
  * While it is being placed, dragging the picture moves it, the mouse wheel or a pinch zooms it around the pointer or
  * fingers, and dragging a corner resizes it from the opposite corner (hold Shift to stretch it freely).
  * The picture is a local blob URL for this visit only, so it is never saved and undo leaves it alone.
@@ -30,7 +30,8 @@ export interface ReferencePicture {
 
 const MIN_HEIGHT_METERS = 0.1;
 const MAX_HEIGHT_METERS = 20;
-const DISTANCE_BEHIND_CHARACTER = 0.4;
+// In front, so the picture lies over the body at its opacity instead of hiding behind it.
+const DISTANCE_IN_FRONT_OF_CHARACTER = 0.4;
 const WHEEL_ZOOM_SPEED = 0.0015;
 const WHEEL_LINE_PIXELS = 16;
 const MIN_SIDE_METERS = 0.05;
@@ -79,7 +80,7 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
   const height = reference.height;
   const width = height * aspect * reference.stretch;
   const [characterX, , characterZ] = character.pose.position ?? [0, 0, 0];
-  const center = new Vector3(characterX + reference.offset[0], height / 2 + reference.offset[1], characterZ - DISTANCE_BEHIND_CHARACTER);
+  const center = new Vector3(characterX + reference.offset[0], height / 2 + reference.offset[1], characterZ + DISTANCE_IN_FRONT_OF_CHARACTER);
   // Fingers need bigger corners than a mouse.
   const handleSize = matchMedia('(pointer: coarse)').matches ? Math.min(0.16, Math.max(0.05, Math.min(width, height) * 0.1)) : Math.min(0.08, Math.max(0.025, Math.min(width, height) * 0.05));
 
@@ -218,7 +219,6 @@ export function ReferenceImage({ character, isVisible, isAdjusting, onChange }: 
       <mesh
         position={center}
         scale={[width, height, 1]}
-        renderOrder={-1}
         onPointerDown={isAdjusting ? moveOrPinch : undefined}
         onWheel={isAdjusting ? zoomAround : undefined}
         onPointerOver={
