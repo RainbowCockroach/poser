@@ -1245,6 +1245,9 @@ select,
     position: fixed;
     z-index: 8;
     top: var(--top);
+    /* Opens under its button, which sits at the top right on phones. */
+    left: auto;
+    right: max(var(--gap), env(safe-area-inset-right));
     width: min(330px, calc(100% - 2 * var(--gap)));
     max-height: calc(100dvh - var(--top) - max(12px, env(safe-area-inset-bottom)));
     box-shadow: 0 10px 40px #0003;
