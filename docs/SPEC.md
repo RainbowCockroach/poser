@@ -85,8 +85,8 @@ words. Desktop with a mouse and tablet with a pencil come first. Every action mu
 no wheel or middle button), so extra buttons and keys are only faster ways.
 
 10. ✅ Quick wins in the old layout: plain-word slider labels with a word at each end (`src/app/labels.ts`; files and
-    the CLI keep the anatomical names), hover highlight, a small hand or foot is grabbed whole (fingers and toes take
-    over once it is 110 px on screen), double-click to look closer, shortcut keys with a "?" sheet, middle-drag and
+    the CLI keep the anatomical names), hover highlight, a small hand or foot is grabbed whole (toes take
+    over once the foot is 110 px on screen; fingers later moved to hand editing, item 22), double-click to look closer, shortcut keys with a "?" sheet, middle-drag and
     Alt-drag to turn the camera anywhere, zoom toward the pointer, clean view (H).
 11. ✅ New shell: five modes (Pose, Library, Body, Scene, Camera) on a rail (tab bar on phones), a card that shows only
     the controls of what is selected with exact numbers behind "More", a bottom sheet on phones, files in one menu. On wider screens the picture is shifted
@@ -152,6 +152,12 @@ no wheel or middle button), so extra buttons and keys are only faster ways.
     Image); Export > File writes both lists and the scene as `poser.backup/1`, and Import opens it as well as plain
     scene, character and pose files. Import never replaces a kept pose or character: a taken name gets " (2)", and
     an exact copy is skipped.
+22. ✅ Hand editing: fingers move only here. A tap on a hand (or "Hands"/"Fingers" in the Pose card) closes in on
+    it with the rest of the body faded and see-through to presses; a drag on a finger bends only that finger (IK over
+    its own motions, the thumb's turn left to its chip), a drag on the palm bends the wrist. Below: hand shapes, the
+    part and motion chips, the shaping ruler, "Copy to other hand" and "Save shape…" (`poser.hand/1`: finger angles
+    in left-hand terms, which mean the same on the right). Saved shapes show in Presets › Hands, go into the
+    backup file, and Import takes `.hand.json` files. Outside hand editing a press on a finger grabs the whole hand.
 
 ## Sources
 

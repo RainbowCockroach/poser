@@ -28,13 +28,16 @@ npm run poser -- help   # CLI for agents: render, touch, check, pose (see AGENTS
   the character ("Pin feet" keeps the feet planted). Undo with Ctrl/Cmd+Z.
 - Handles: a ring to twist the selected part and a ring on the floor to turn the character; pinned hands and
   feet are tinted orange. Right-click (or hold a finger) on a part to reset it, copy it to the other side or pin a hand or foot.
-- A hand or foot that is small on screen is grabbed whole, so pulling it moves the arm or leg; double-click it
-  to look closer, then single fingers can be dragged. Sliders use plain words ("Arm out to the side").
+- Dragging a hand moves the arm (fingers never bend by accident); a small foot is grabbed whole too. Sliders use
+  plain words ("Arm out to the side").
+- Hand editing: tap or click a hand to close in on it. The rest of the body fades; drag a finger to bend it, or pick
+  a finger and a motion and use the ruler. Hand shapes, "Copy to other hand", and "Save shape…" (kept in Presets ›
+  Hands › My hand shapes, downloadable as a `poser.hand/1` file).
 - Shortcuts: the "?" button lists them (F look closer, 1–4 views, R reset, M mirror, X flip, G drop to floor,
   H hide the controls). Middle-drag or Alt-drag turns the camera even on top of a character.
 - Pictures: poses, hand shapes, lenses and light presets are tiles drawn on the selected character.
 - Poses: presets in `poses/*.pose.json`, plus "My poses" saved in the browser and shareable as `.pose.json`.
-- Hands: one tap for a fist, point, peace sign, grip or pinch, on one hand or both.
+- Hands: one tap for a fist, point, peace sign, grip or pinch, on one hand or both, plus your own saved shapes.
 - Touch: press "Touch…" (card or right-click menu) and pick both parts from the lists, on any character, or click
   the part to touch on the stage. Or drag a hand close to a body part until it lights up and let go.
 - A hand touching another character's hand holds it: both reach, palms meet and the fingers close (CLI: `hold`).

@@ -18,7 +18,7 @@ import { DEFAULT_LIGHTS, normalizeLight, type SceneLight } from '../core/lights.
 import { BODY_PARTS, findOverlaps, separate, touch, type PosedCharacter, type TouchSide } from '../core/body.ts';
 import { holdHands } from '../core/holding.ts';
 import { MAX_SHARE_LINK_LENGTH } from '../core/share.ts';
-import { applyHandShape, HAND_SHAPES, type HandSide } from '../core/hands.ts';
+import { applyFingers, HAND_SHAPES, type HandShapeFile, type HandSide } from '../core/hands.ts';
 import { DEFAULT_FISHEYE_DEGREES, normalizeView, type CameraView } from '../core/camera.ts';
 import { newProp, normalizeProp, PROP_KINDS, propBoxes, type PropKind, type SceneProp } from '../core/props.ts';
 import { renderScene, VIEWS, type View } from './render.ts';
@@ -77,7 +77,7 @@ const ARGUMENT_HELP: Record<string, string> = {
   fisheye_angle: 'fisheye angle corner to corner, 100 (mild) to 160 (strong) degrees; turns the fisheye on',
   site: 'the Poser site the link opens (default: the GitHub Pages site)',
   focus: 'render a close-up of one body part (e.g. hand_l, head, foot_r) of --character (default the first)',
-  shape: `hand shape: ${Object.keys(HAND_SHAPES).join(', ')}`,
+  shape: `hand shape: ${Object.keys(HAND_SHAPES).join(', ')}, or a saved .hand.json file`,
   hand: 'which hand: l, r or both (default both)',
   kind: `prop: ${Object.keys(PROP_KINDS).join(', ')}`,
   x: 'left/right position on the floor in meters (default 0)',
@@ -266,9 +266,19 @@ const COMMANDS: Record<string, Command> = {
       const index = characterIndex(scene, args.character);
       const side = (args.hand as HandSide | undefined) ?? 'both';
       if (!['l', 'r', 'both'].includes(side)) throw new Error(`Unknown hand "${side}". Use l, r or both`);
-      scene.characters[index].pose = applyHandShape(scene.characters[index].pose, side, String(args.shape));
+      const shapeName = String(args.shape);
+      let shape: { label: string; fingers: HandShapeFile['fingers'] };
+      if (shapeName.endsWith('.json')) {
+        const file = JSON.parse(readFileSync(shapeName, 'utf8')) as HandShapeFile;
+        if (file?.format !== 'poser.hand/1') throw new Error(`${shapeName} is not a hand shape file (poser.hand/1)`);
+        shape = { label: file.name, fingers: file.fingers };
+      } else {
+        if (!HAND_SHAPES[shapeName]) throw new Error(`Unknown hand shape "${shapeName}". Known: ${Object.keys(HAND_SHAPES).join(', ')}, or a .hand.json file`);
+        shape = HAND_SHAPES[shapeName];
+      }
+      scene.characters[index].pose = applyFingers(scene.characters[index].pose, side, shape.fingers);
       const which = side === 'both' ? 'both hands' : side === 'l' ? 'left hand' : 'right hand';
-      return { text: `${scene.characters[index].profile.name}: ${HAND_SHAPES[String(args.shape)].label.toLowerCase()} on ${which}. Wrote ${writeScene(scene, args)}` };
+      return { text: `${scene.characters[index].profile.name}: ${shape.label.toLowerCase()} on ${which}. Wrote ${writeScene(scene, args)}` };
     },
   },
 

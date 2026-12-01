@@ -4,8 +4,9 @@
  * Pose mode shows only the selected body part; with none selected it shows whole-pose actions. Exact numbers,
  * the body part list and placing by numbers sit behind "More".
  * Joint sliders only allow the range a real body can do (limits live in core/pose.ts); labels are in labels.ts.
- * "My poses" and "My characters" are kept in this browser (localStorage); download one to share it. Export > File
- * puts the scene and both lists in one "poser.backup/1" file, and Import brings them all back.
+ * "My poses", "My hand shapes" and "My characters" are kept in this browser (localStorage); download one to share it.
+ * Export > File puts the scene and those lists in one "poser.backup/1" file, and Import brings them all back.
+ * Fingers are posed only in hand editing (HandEditing.tsx), so the part lists here stop at the wrist.
  */
 
 // #region Setup
@@ -13,7 +14,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type
 import { CONTROLS, copyLimbToOtherSide, mirrorPose, type Pose, type PoseFile } from '../core/pose';
 import { dropToFloor, type Pin } from '../core/reach';
 import { MAX_SHARE_LINK_LENGTH, packForLink, readShareHash, shareLink, unpackFromLink, type SharedKind } from '../core/share';
-import { applyHandShape, HAND_SHAPES, type HandSide } from '../core/hands';
+import { applyFingers, HAND_SHAPES, type HandShapeFile, type HandSide } from '../core/hands';
 import { buildRig, DEFAULT_PROFILE, normalizeProfile, type CharacterProfile } from '../core/rig';
 import { DEFAULT_LIGHTS, LIGHT_PRESETS, MAX_INTENSITY, newLight, placementOf, positionFromPlacement, type LightKind, type LightPlacement, type SceneLight } from '../core/lights';
 import { newProp, PROP_KINDS, propBoxes, MAX_PROP_SIZE, MIN_PROP_SIZE, type PropKind } from '../core/props';
@@ -21,6 +22,7 @@ import type { PropEntry } from './Props';
 import type { ReferencePicture } from './ReferenceImage';
 import { ColorPicker } from './ColorPicker';
 import { PhoneBodyCard } from './PhoneShaping';
+import { handShapePicture } from './HandEditing';
 import { motionWords, partName } from './labels';
 import { Outliner, type ObjectRef } from './Outliner';
 import { Icon, type IconName } from './Icon';
@@ -53,8 +55,6 @@ const PRESET_POSES = (Object.values(import.meta.glob('../../poses/*.pose.json', 
 const MY_POSES_STORAGE_KEY = 'poser.myPoses';
 const MY_CHARACTERS_STORAGE_KEY = 'poser.myCharacters';
 const THUMBNAIL_BACKGROUND = '#eef0f5';
-// The right arm raised toward the camera, so a hand shape reads in a small picture.
-const HAND_PICTURE_JOINTS: Pose['joints'] = { shoulder_r: { flexion: 80 }, elbow_r: { flexion: 70 } };
 const SHOW_MORE_STORAGE_KEY = 'poser.showMore';
 const MESSAGE_MILLISECONDS = 5000;
 // Same order as the phone shaping screen. Torso and legs share the height below the chin, so they are one slider.
@@ -74,9 +74,9 @@ const LEG_WEIGHT = 3.9;
 
 // "Select" lists every part, for hands and other parts hidden behind other bodies in a crowded scene.
 const MIDLINE_PARTS = ['pelvis', 'lumbar', 'thoracic', 'neck'];
+const FINGER_CONTROL_PATTERN = /^(thumb|index|middle|ring|pinky)_/;
 const SIDED_PART_GROUPS: { title: string; parts: string[] }[] = [
   { title: 'Arms', parts: ['shoulder_girdle', 'shoulder', 'elbow', 'wrist'] },
-  { title: 'Fingers', parts: ['thumb', 'index', 'middle', 'ring', 'pinky'] },
   { title: 'Legs', parts: ['hip', 'knee', 'ankle', 'toes'] },
 ];
 
@@ -103,6 +103,7 @@ interface BackupFile {
   scene: SceneFile;
   poses: PoseFile[];
   characters: CharacterProfile[];
+  hands?: HandShapeFile[];
 }
 
 const BUILD_SLIDERS: { key: keyof CharacterProfile['build']; label: string; min: number; max: number; step: number }[] = [
@@ -153,6 +154,9 @@ interface PanelProps {
   onUpdateReference: (id: string, reference: ReferencePicture | undefined) => void;
   isPhoneLayout: boolean;
   onStartShaping: (id: string) => void;
+  onEditHand: (side: 'l' | 'r') => void;
+  myHandShapes: HandShapeFile[];
+  onSaveMyHandShapes: (shapes: HandShapeFile[]) => void;
   onChangeLights: (update: (lights: LightEntry[]) => LightEntry[], key: string) => void;
   onChangeBackground: (color: string) => void;
   onExport: (request: ExportRequest) => void;
@@ -182,7 +186,6 @@ export function Panel(props: PanelProps) {
   const [isExportChoicesOpen, setIsExportChoicesOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [sharedLink, setSharedLink] = useState('');
-  // Kept here, not in the Presets card, so "Hands" in the Pose card can open it on the hand being posed.
   const [presetsView, setPresetsView] = useState<'poses' | 'hands'>('poses');
   // Phones: the card is a bottom sheet the grab bar pulls taller or folds down to its title; null = its usual height.
   const [sheetHeight, setSheetHeight] = useState<number | null>(null);
@@ -267,12 +270,14 @@ export function Panel(props: PanelProps) {
     if (data.format === 'poser.backup/1') {
       const backup = data as BackupFile;
       const poses = Array.isArray(backup.poses) ? backup.poses.filter((pose) => pose?.format === 'poser.pose/1') : [];
+      const hands = Array.isArray(backup.hands) ? backup.hands.filter((hand) => hand?.format === 'poser.hand/1') : [];
       const profiles = Array.isArray(backup.characters) ? backup.characters.filter((profile) => typeof profile === 'object' && profile).map(normalizeProfile) : [];
       const opened = sceneFromFile(backup.scene);
       const posesAfter = keepBoth(myPoses, poses);
       const charactersAfter = keepBoth(myCharacters, profiles);
       saveMyPoses(posesAfter);
       saveMyCharacters(charactersAfter);
+      props.onSaveMyHandShapes(keepBoth(props.myHandShapes, hands));
       props.onReplaceScene(opened.scene, opened.camera);
       const addedPoses = posesAfter.length - myPoses.length;
       const addedCharacters = charactersAfter.length - myCharacters.length;
@@ -296,7 +301,13 @@ export function Panel(props: PanelProps) {
       applyPose(pose);
       return;
     }
-    setMessage('That file is not a Poser scene, character or pose');
+    if (data.format === 'poser.hand/1') {
+      const shapesAfter = keepBoth(props.myHandShapes, [data as HandShapeFile]);
+      props.onSaveMyHandShapes(shapesAfter);
+      setMessage(shapesAfter.length > props.myHandShapes.length ? `Added hand shape ${data.name} to Presets › Hands` : `${data.name} is already in My hand shapes`);
+      return;
+    }
+    setMessage('That file is not a Poser scene, character, pose or hand shape');
   };
 
   const openFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -376,7 +387,7 @@ export function Panel(props: PanelProps) {
   };
 
   const exportFile = () => {
-    const backup: BackupFile = { format: 'poser.backup/1', scene: sceneFile(), poses: myPoses, characters: myCharacters };
+    const backup: BackupFile = { format: 'poser.backup/1', scene: sceneFile(), poses: myPoses, characters: myCharacters, hands: props.myHandShapes };
     download(backup, `poser-${new Date().toISOString().slice(0, 10)}.json`);
   };
 
@@ -647,11 +658,6 @@ export function Panel(props: PanelProps) {
               selected={selected}
               isShowingMore={isShowingMore}
               onToggleMore={toggleMore}
-              onOpenHandPresets={(side) => {
-                setPresetsView('hands');
-                setPresetsHandSide(side);
-                props.onChangeMode('library');
-              }}
             />
           )}
           {selected && !selected.isLocked && mode === 'library' && (
@@ -717,7 +723,6 @@ interface PoseCardProps extends PanelProps {
   selected: SceneCharacter;
   isShowingMore: boolean;
   onToggleMore: () => void;
-  onOpenHandPresets: (side: HandSide) => void;
 }
 
 function PoseCard(props: PoseCardProps) {
@@ -772,6 +777,23 @@ function PoseCard(props: PoseCardProps) {
               </div>
             </section>
           ))}
+          <section>
+            <h3>Fingers</h3>
+            <div className="part-picker-columns">
+              {(['l', 'r'] as const).map((sideLetter) => (
+                <div key={sideLetter} className="part-picker-list">
+                  <button
+                    onClick={() => {
+                      setIsPickingPart(false);
+                      props.onEditHand(sideLetter);
+                    }}
+                  >
+                    {sideLetter === 'l' ? 'Its left hand…' : 'Its right hand…'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
         </div>
       ) : control && selectedControl ? (
         <>
@@ -793,7 +815,7 @@ function PoseCard(props: PoseCardProps) {
             );
           })}
           <div className="tools">
-            {isHandPart && side && <Tool icon="hand" label="Hands" title="Hand shapes for this hand, in Presets" onClick={() => props.onOpenHandPresets(side)} />}
+            {isHandPart && side && <Tool icon="hand" label="Fingers" title="Edit this hand: fingers, wrist and hand shapes" onClick={() => props.onEditHand(side)} />}
             <Tool
               icon="reset"
               label="Reset"
@@ -835,7 +857,7 @@ function PoseCard(props: PoseCardProps) {
             <Tool icon="pin" label={props.isPinFeet ? 'Feet pinned' : 'Pin feet'} title="When on, dragging the hips bends the legs and keeps the feet where they are (key P)" isActive={props.isPinFeet} onClick={props.onTogglePinFeet} />
             <Tool icon="unsink" label="Pull out" title="Pull sunk-in parts out: bend arms and legs out of any body they sink into" onClick={props.onFixOverlaps} />
             <Tool icon="touch" label="Touch…" title="Put one body part on another, of this character or someone else" onClick={() => props.onStartTouch('hand_r')} />
-            <Tool icon="hand" label="Hands" title="Hand shapes, in Presets" onClick={() => props.onOpenHandPresets('both')} />
+            <Tool icon="hand" label="Hands" title="Edit the hands: fingers, wrist and hand shapes (or tap a hand)" onClick={() => props.onEditHand('r')} />
           </div>
         </>
       )}
@@ -845,7 +867,7 @@ function PoseCard(props: PoseCardProps) {
           <h3>Body part</h3>
           <select value={selectedControl ?? ''} onChange={(event) => onSelectControl(event.target.value || null)} aria-label="Body part">
             <option value="">— whole body —</option>
-            {Object.keys(CONTROLS).map((name) => (
+            {Object.keys(CONTROLS).filter((name) => !FINGER_CONTROL_PATTERN.test(name)).map((name) => (
               <option key={name} value={name}>
                 {partName(name)}
               </option>
@@ -884,7 +906,7 @@ interface LibraryCardProps extends PanelProps {
   onChangeHandSide: (side: HandSide) => void;
 }
 
-function LibraryCard({ selected, onUpdateCharacter, myPoses, onApplyPose, onSaveMyPoses, view, onChangeView, handSide, onChangeHandSide }: LibraryCardProps) {
+function LibraryCard({ selected, onUpdateCharacter, myPoses, onApplyPose, onSaveMyPoses, view, onChangeView, handSide, onChangeHandSide, myHandShapes, onSaveMyHandShapes, onEditHand }: LibraryCardProps) {
   const { profile, pose } = selected;
   const joints = pose.joints ?? {};
   const [poseName, setPoseName] = useState('');
@@ -967,9 +989,25 @@ function LibraryCard({ selected, onUpdateCharacter, myPoses, onApplyPose, onSave
           <p className="hint">Tap a shape to curl the fingers of {handSide === 'both' ? 'both hands' : handSide === 'l' ? 'the left hand' : 'the right hand'}.</p>
           <div className="tiles">
             {Object.entries(HAND_SHAPES).map(([name, shape]) => (
-              <Tile key={name} label={shape.label} request={handPicture(profile, name)} onClick={() => onUpdateCharacter(selected.id, { pose: applyHandShape(pose, handSide, name) })} />
+              <Tile key={name} label={shape.label} request={handShapePicture(profile, shape.fingers)} onClick={() => onUpdateCharacter(selected.id, { pose: applyFingers(pose, handSide, shape.fingers) })} />
             ))}
           </div>
+
+          <h3>My hand shapes</h3>
+          {myHandShapes.length === 0 && <p className="hint">None yet. Tap a hand on the stage, shape the fingers, then "Save shape…".</p>}
+          <div className="tiles">
+            {myHandShapes.map((shape) => (
+              <span key={shape.name} className="tile-with-remove">
+                <Tile label={shape.name} request={handShapePicture(profile, shape.fingers)} onClick={() => onUpdateCharacter(selected.id, { pose: applyFingers(pose, handSide, shape.fingers) })} />
+                <button className="tile-remove danger" title={`Forget ${shape.name}`} aria-label={`Forget ${shape.name}`} onClick={() => onSaveMyHandShapes(myHandShapes.filter((entry) => entry.name !== shape.name))}>
+                  <Icon name="close" />
+                </button>
+              </span>
+            ))}
+          </div>
+          <button className="link-button" onClick={() => onEditHand(handSide === 'l' ? 'l' : 'r')}>
+            Shape the fingers yourself
+          </button>
         </>
       )}
     </>
@@ -1341,10 +1379,6 @@ function keepBoth<Item extends { name: string }>(kept: Item[], incoming: Item[])
 
 function posePicture(profile: CharacterProfile, joints: Pose['joints']): ThumbnailRequest {
   return { profile, pose: { joints }, lights: DEFAULT_LIGHTS, background: THUMBNAIL_BACKGROUND, view: 'three-quarter', size: THUMBNAIL_PIXELS };
-}
-
-function handPicture(profile: CharacterProfile, shapeName: string): ThumbnailRequest {
-  return { ...posePicture(profile, applyHandShape({ joints: HAND_PICTURE_JOINTS }, 'r', shapeName).joints), focus: 'hand_r' };
 }
 
 // The character as posed now, without its heading, under these lights.

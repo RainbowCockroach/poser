@@ -8,7 +8,8 @@
  * A dragged hand or foot that comes close to another body part under the pointer (its own or someone else's), or
  * strains toward one it can't reach, lights that part up; letting go there makes them touch (core/body.ts touch,
  * which bends the whole body over when the arm alone can't reach).
- * A finger or pencil held still on a part opens its menu instead (long press).
+ * A finger or pencil held still on a part opens its menu instead (long press); a press let go without moving is a tap.
+ * In hand editing a drag bends only the grabbed finger (or the wrist, from the palm), and never touches anything.
  * The pointer moves on a plane through the grabbed point that faces the camera (upright for the hips).
  * Joint limits always apply, because the solve changes the anatomical angles (core/reach.ts).
  */
@@ -18,7 +19,7 @@ import { useThree } from '@react-three/fiber';
 import { Mesh, Plane, Raycaster, Vector2, Vector3, type Object3D } from 'three';
 import { buildRig, type Vec3 } from '../core/rig';
 import { forwardKinematics, solvePose, type Pose } from '../core/pose';
-import { dragMotions, holdPins, reach, type Pin } from '../core/reach';
+import { dragMotions, holdPins, reach, type Pin, type ReachMotion } from '../core/reach';
 import type { SceneCharacter } from './App';
 import { toSourcePointer } from './fisheyeView';
 // #endregion
@@ -45,6 +46,7 @@ const TOUCH_STRAIN_METERS = 0.05;
 const TOUCH_REACH_METERS = 1;
 // The end quarter of an upper arm, forearm, thigh or shin counts as the joint there.
 const JOINT_SHARE_OF_SEGMENT = 0.25;
+const FINGER_START_BEND_DEGREES = 8;
 
 export interface TouchTarget {
   characterId: string;
@@ -67,15 +69,16 @@ interface DragCallbacks {
   onLongPress: (character: SceneCharacter, bone: string, clientX: number, clientY: number) => void;
   onTouchTarget: (target: TouchTarget | null) => void;
   onTouchDrop: (character: SceneCharacter, part: string, target: TouchTarget) => void;
+  onTap: (character: SceneCharacter, bone: string) => void;
 }
 
-export function useDragPosing({ onPose, onLongPress, onTouchTarget, onTouchDrop }: DragCallbacks) {
+export function useDragPosing({ onPose, onLongPress, onTouchTarget, onTouchDrop, onTap }: DragCallbacks) {
   const camera = useThree((state) => state.camera);
   const scene = useThree((state) => state.scene);
   const canvas = useThree((state) => state.gl.domElement);
   const controls = useThree((state) => state.controls) as { enabled: boolean } | null;
 
-  return (character: SceneCharacter, grab: Grab, pins: Pin[]) => {
+  return (character: SceneCharacter, grab: Grab, pins: Pin[], handMotions?: ReachMotion[]) => {
     const rig = buildRig(character.profile);
     const startPose = character.pose;
     const startPosition = new Vector3(...(startPose.position ?? [0, 0, 0]));
@@ -89,14 +92,14 @@ export function useDragPosing({ onPose, onLongPress, onTouchTarget, onTouchDrop 
     const planeNormal = isFloorMove ? new Vector3(0, 1, 0) : isMove ? cameraDirection.setY(0).normalize() : cameraDirection;
     const plane = new Plane().setFromNormalAndCoplanarPoint(planeNormal, grab.worldPoint);
     const raycaster = new Raycaster();
-    let pose = startPose;
+    let pose = handMotions ? slightlyBent(startPose, handMotions) : startPose;
     let pointer: Vector2 | null = null;
     let frame = 0;
     let isDragging = false;
     let touchTarget: TouchTarget | null = null;
     let pointerTarget = grab.worldPoint.clone();
     const gestureKey = `drag:${performance.now()}`;
-    const touchingPart = pinOfBone(grab.bone);
+    const touchingPart = handMotions ? null : pinOfBone(grab.bone);
     // The dragged arm or leg can't be its own target.
     const ownLimb = touchingPart?.startsWith('hand') ? /^(clavicle|shoulder|elbow|wrist|thumb|index|middle|ring|pinky)/ : /^(hip|knee|ankle|toes)/;
     const ownSide = grab.bone.slice(-2);
@@ -131,7 +134,7 @@ export function useDragPosing({ onPose, onLongPress, onTouchTarget, onTouchDrop 
         pose = { ...pose, position: position.toArray().map((value) => Math.round(value * 1000) / 1000) as Vec3 };
       } else {
         pointerTarget = hit.clone();
-        pose = reach(rig, pose, [{ bone: grab.bone, point: grab.localPoint, target: hit.toArray() }], dragMotions(grab.bone), SOLVE_ITERATIONS_PER_FRAME);
+        pose = reach(rig, pose, [{ bone: grab.bone, point: grab.localPoint, target: hit.toArray() }], handMotions ?? dragMotions(grab.bone), SOLVE_ITERATIONS_PER_FRAME);
       }
       if (heldPins.length > 0) pose = holdPins(rig, pose, heldPins, startWorld, SOLVE_ITERATIONS_PER_FRAME);
       onPose(character.id, pose, gestureKey);
@@ -163,6 +166,10 @@ export function useDragPosing({ onPose, onLongPress, onTouchTarget, onTouchDrop 
     const handleEnd = (event: PointerEvent) => {
       if (event.pointerId !== grab.pointerId) return;
       stop();
+      if (!isDragging) {
+        if (event.type === 'pointerup') onTap(character, grab.bone);
+        return;
+      }
       if (frame) {
         // A quick flick can lift the finger before the next frame; still land where it was let go.
         cancelAnimationFrame(frame);
@@ -175,7 +182,7 @@ export function useDragPosing({ onPose, onLongPress, onTouchTarget, onTouchDrop 
 
     // A mouse has a right button for the menu; fingers and pencils hold still instead.
     const longPressTimer =
-      grab.pointerType === 'mouse'
+      grab.pointerType === 'mouse' || handMotions
         ? 0
         : window.setTimeout(() => {
             if (isDragging) return;
@@ -193,6 +200,17 @@ export function useDragPosing({ onPose, onLongPress, onTouchTarget, onTouchDrop 
 // #endregion
 
 // #region Helpers
+// A straight finger lying across the view curls only toward or away from the camera, which a drag on the screen can't
+// start, so its joints start a little bent toward the palm. Only a real drag ever applies it.
+function slightlyBent(pose: Pose, motions: ReachMotion[]): Pose {
+  const joints = { ...pose.joints };
+  for (const { control, motion } of motions) {
+    if (!motion.endsWith('flexion') || Math.abs(joints[control]?.[motion] ?? 0) >= FINGER_START_BEND_DEGREES) continue;
+    joints[control] = { ...joints[control], [motion]: FINGER_START_BEND_DEGREES };
+  }
+  return { ...pose, joints };
+}
+
 function characterIdOf(object: Object3D): string | null {
   for (let current: Object3D | null = object; current; current = current.parent) {
     if (typeof current.userData.characterId === 'string') return current.userData.characterId;

@@ -35,6 +35,9 @@ import { holdHands } from '../core/holding';
 import { Handles } from './Handles';
 import { ReferenceImage, type ReferencePicture } from './ReferenceImage';
 import { bodyPartOfBone, measureLabel, ShapingScreen, type MeasureKey } from './PhoneShaping';
+import { HandScreen, type HandPart } from './HandEditing';
+import type { HandShapeFile } from '../core/hands';
+import type { ReachMotion } from '../core/reach';
 import { PropMeshes, type PropEntry } from './Props';
 import { normalizeProp, propBoxes, type SceneProp } from '../core/props';
 import { clampFisheyeDegrees, DEFAULT_FISHEYE_DEGREES, DEFAULT_LENS_MM, distanceForLens, fieldOfViewDegrees, fisheyeEquivalentLensMm, normalizeView, type CameraView } from '../core/camera';
@@ -110,6 +113,7 @@ const MENU_SETTLE_MILLISECONDS = 350;
 const FISHEYE_SETTLE_MILLISECONDS = 220;
 // About the part menu's height with every item, so it opens upward near the bottom of the window.
 const PART_MENU_HEIGHT_PIXELS = 440;
+const MY_HAND_SHAPES_STORAGE_KEY = 'poser.myHandShapes';
 // Must match the phone layout in styles.css (max-width: 760px).
 const PHONE_LAYOUT_QUERY = '(max-width: 760px)';
 // The body part a selected control stands for when it is asked to touch something.
@@ -222,6 +226,27 @@ export function App() {
   // A body part tapped while shaping: it stays lit, and offers its measures while isChoosing.
   const [bodyPart, setBodyPart] = useState<{ characterId: string; label: string; measures: MeasureKey[]; bones: string[]; clientX: number; clientY: number; isChoosing: boolean } | null>(null);
   const shapingCharacter = characters.find((character) => character.id === shapingId) ?? null;
+  // Hand editing (HandEditing.tsx): only this character, close in on one hand; the only place fingers move.
+  const [handEditing, setHandEditing] = useState<{ characterId: string; side: 'l' | 'r' } | null>(null);
+  const [handPart, setHandPart] = useState<HandPart>('all');
+  const viewBeforeHandEditing = useRef<{ camera: CameraView | null; isFrontView: boolean }>({ camera: null, isFrontView: false });
+  const handCharacter = shapingCharacter ? null : (characters.find((character) => character.id === handEditing?.characterId) ?? null);
+  const [myHandShapes, setMyHandShapes] = useState<HandShapeFile[]>(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(MY_HAND_SHAPES_STORAGE_KEY) ?? '[]');
+      return Array.isArray(stored) ? stored.filter((shape) => shape?.format === 'poser.hand/1') : [];
+    } catch {
+      return [];
+    }
+  });
+  const saveMyHandShapes = (shapes: HandShapeFile[]) => {
+    setMyHandShapes(shapes);
+    try {
+      localStorage.setItem(MY_HAND_SHAPES_STORAGE_KEY, JSON.stringify(shapes));
+    } catch {
+      setTouchMessage('This browser would not keep the hand shape; use "Download" to keep it as a file.');
+    }
+  };
 
   useEffect(() => {
     const query = matchMedia(PHONE_LAYOUT_QUERY);
@@ -234,6 +259,15 @@ export function App() {
   useEffect(() => {
     if (shapingId && !shapingCharacter) stopShaping();
   }, [shapingId, shapingCharacter]);
+  useEffect(() => {
+    if (handEditing && !handCharacter) stopHandEditing();
+  }, [handEditing, handCharacter]);
+  // Runs once the hand controls have taken their room, so the hand is framed in the stage that is left.
+  useEffect(() => {
+    if (!handCharacter || !handEditing) return;
+    const side = handEditing.side;
+    frame(bonePoints(handCharacter, (bone) => bone === `wrist_${side}` || new RegExp(`^(thumb|index|middle|ring|pinky)_\\d_${side}$`).test(bone)), undefined, 'hand');
+  }, [handEditing?.characterId, handEditing?.side]);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isCleanView, setIsCleanView] = useState(false);
   const [isCardFolded, setIsCardFolded] = useState(false);
@@ -241,7 +275,8 @@ export function App() {
   const lastMissedClick = useRef(0);
 
   // Moves the camera until these points fill the stage, from the direction given or the one it is looking from now.
-  const frame = (points: Vector3[], towardCamera?: Vector3) => {
+  // In hand editing the hand controls take the card's place on wide screens, and the objects list is gone.
+  const frame = (points: Vector3[], towardCamera?: Vector3, layout: 'usual' | 'hand' = 'usual') => {
     if (points.length === 0) return;
     const center = new Box3().setFromPoints(points).getCenter(new Vector3());
     const radius = Math.max(MIN_FRAME_RADIUS, ...points.map((point) => point.distanceTo(center))) + FRAME_MARGIN;
@@ -249,8 +284,8 @@ export function App() {
     const direction = towardCamera ?? (current ? new Vector3(...current.position).sub(new Vector3(...current.target)).normalize() : new Vector3(0.1, 0.2, 1).normalize());
     const stageWidth = stageElement.current?.clientWidth ?? 1;
     const stageHeight = stageElement.current?.clientHeight ?? 1;
-    const isWide = stageWidth > WIDE_STAGE_PIXELS && !isCleanView;
-    const freeWidth = isWide ? stageWidth - RAIL_SPACE_PIXELS - (isCardFolded ? 0 : CARD_SPACE_PIXELS) : stageWidth;
+    const isWide = stageWidth > WIDE_STAGE_PIXELS && (layout === 'hand' || !isCleanView);
+    const freeWidth = !isWide ? stageWidth : layout === 'hand' ? stageWidth - CARD_SPACE_PIXELS : stageWidth - RAIL_SPACE_PIXELS - (isCardFolded ? 0 : CARD_SPACE_PIXELS);
     // A fisheye frames like the normal lens that shows the middle at the same size.
     const framingLensMm = isFisheye ? fisheyeEquivalentLensMm(fisheyeView.halfDiagonal, fisheyeDegrees) : lensMm;
     const halfVertical = (fieldOfViewDegrees(framingLensMm) * Math.PI) / 360;
@@ -567,6 +602,8 @@ export function App() {
       return;
     }
     if (isTyping || event.altKey) return;
+    // Hand editing has its own keys (HandEditing.tsx).
+    if (handCharacter) return;
 
     if (key === 'escape') {
       if (touchPick) setTouchPick(null);
@@ -628,7 +665,9 @@ export function App() {
   const highlightedBones =
     shapingCharacter && bodyPart && !shapingCharacter.reference?.isAdjusting
       ? bodyPart.bones
-      : selectedControl
+      : handCharacter && handEditing
+        ? handPartBones(handPart, handEditing.side)
+        : selectedControl
         ? Object.values(CONTROLS[selectedControl].motions).flatMap((motion) => motion.bones.map(([bone]) => bone))
         : [];
 
@@ -653,12 +692,30 @@ export function App() {
     if (!frontViewBeforeShaping.current && cameraView.current) setCameraJump(cameraView.current);
   };
 
+  const startHandEditing = (characterId: string, side: 'l' | 'r', part: HandPart = 'all') => {
+    if (shapingCharacter) return;
+    if (!handEditing) viewBeforeHandEditing.current = { camera: cameraView.current, isFrontView };
+    setSelectedId(characterId);
+    setSelectedControl(null);
+    setTouchPick(null);
+    setPartMenu(null);
+    setHandPart(part);
+    setHandEditing({ characterId, side });
+  };
+
+  const stopHandEditing = () => {
+    setHandEditing(null);
+    const before = viewBeforeHandEditing.current;
+    if (before.isFrontView) setIsFrontView(true);
+    else if (before.camera) setCameraJump(before.camera);
+  };
+
   // Undo keeps whatever reference picture is showing (see travel), so changing one makes no undo step.
   const updateReference = (id: string, reference: ReferencePicture | undefined) =>
     setScene((current) => ({ ...current, present: { ...current.present, characters: current.present.characters.map((character) => (character.id === id ? { ...character, reference } : character)) } }));
 
   return (
-    <div className={['app', isCleanView && 'is-clean', shapingCharacter && 'is-shaping'].filter(Boolean).join(' ')}>
+    <div className={['app', isCleanView && 'is-clean', shapingCharacter && 'is-shaping', handCharacter && 'is-hand-editing'].filter(Boolean).join(' ')}>
       <div className="stage" ref={stageElement}>
         {/* Draws only when something changes, so phones stay cool. */}
         <Canvas
@@ -674,6 +731,7 @@ export function App() {
           frameloop="demand"
           dpr={[1, 2]}
           onPointerMissed={() => {
+            if (handCharacter) return;
             setTouchPick(null);
             setSelectedControl(null);
             const now = performance.now();
@@ -682,11 +740,21 @@ export function App() {
           }}
         >
           <Stage
-            characters={shapingCharacter ? [{ ...shapingCharacter, pose: restPoseAt(shapingCharacter.pose), isHidden: false, isLocked: false }] : characters}
-            sceneProps={shapingCharacter ? [] : sceneProps}
+            characters={
+              shapingCharacter
+                ? [{ ...shapingCharacter, pose: restPoseAt(shapingCharacter.pose), isHidden: false, isLocked: false }]
+                : handCharacter
+                  ? [{ ...handCharacter, isHidden: false, isLocked: false }]
+                  : characters
+            }
+            sceneProps={shapingCharacter || handCharacter ? [] : sceneProps}
             lights={shapingCharacter ? [] : lights}
             isShaping={!!shapingCharacter}
-            isShowingReference={!!shapingCharacter || (!isPhoneLayout && mode === 'body')}
+            handFocus={handCharacter ? handEditing!.side : null}
+            onEditHand={startHandEditing}
+            onPickHandPart={setHandPart}
+            isPanelHidden={isCleanView || !!shapingCharacter}
+            isShowingReference={!!shapingCharacter || (!isPhoneLayout && mode === 'body' && !handCharacter)}
             background={background}
             selected={selected}
             selectedLightId={mode === 'light' ? selectedLightId : null}
@@ -703,7 +771,7 @@ export function App() {
               if (controlName) lookCloser(character, controlName);
             }}
             isFrontView={isFrontView}
-            isShowingHandles={mode === 'pose' && !isCleanView && !selected?.isLocked && !selected?.isHidden}
+            isShowingHandles={mode === 'pose' && !isCleanView && !handCharacter && !selected?.isLocked && !selected?.isHidden}
             touchTarget={touchTarget}
             isPicking={touchPick !== null}
             onPick={finishTouchPick}
@@ -776,6 +844,22 @@ export function App() {
           canRedo={scene.future.length > 0}
           onTravel={travel}
           onDone={stopShaping}
+        />
+      )}
+      {handCharacter && handEditing && (
+        <HandScreen
+          character={handCharacter}
+          side={handEditing.side}
+          part={handPart}
+          onPickPart={setHandPart}
+          onChangeSide={(side) => setHandEditing({ ...handEditing, side })}
+          onUpdateCharacter={updateCharacter}
+          myHandShapes={myHandShapes}
+          onSaveMyHandShapes={saveMyHandShapes}
+          canUndo={scene.past.length > 0}
+          canRedo={scene.future.length > 0}
+          onTravel={travel}
+          onDone={stopHandEditing}
         />
       )}
       {bodyPart?.isChoosing && (
@@ -937,6 +1021,9 @@ export function App() {
         onUpdateReference={updateReference}
         isPhoneLayout={isPhoneLayout}
         onStartShaping={startShaping}
+        onEditHand={(side) => selected && startHandEditing(selected.id, side)}
+        myHandShapes={myHandShapes}
+        onSaveMyHandShapes={saveMyHandShapes}
         onReplaceScene={(next, camera) => {
           changeScene(() => next, 'replace');
           setSceneVersion((version) => version + 1);
@@ -1006,6 +1093,12 @@ interface StageProps {
   isShowingReference: boolean;
   // Set while shaping: a tap on a body part picks what to change instead of posing it.
   onTapPart: ((characterId: string, bone: string, clientX: number, clientY: number) => void) | null;
+  // Hand editing: only this hand reacts, and a drag bends one finger (or the wrist).
+  handFocus: 'l' | 'r' | null;
+  onEditHand: (characterId: string, side: 'l' | 'r') => void;
+  onPickHandPart: (part: HandPart) => void;
+  // No objects list or card over the stage (clean view, shaping), so the picture uses the whole width.
+  isPanelHidden: boolean;
 }
 
 function Stage(props: StageProps) {
@@ -1014,9 +1107,10 @@ function Stage(props: StageProps) {
   const viewportWidth = useThree((state) => state.size.width);
   // Start far enough back that everyone fits, even on a narrow phone held upright. Later the camera is the user's.
   // Recomputed only when a whole scene is opened (file or share link), so normal editing never moves the camera.
-  const isWide = viewportWidth > WIDE_STAGE_PIXELS && !props.isCleanView;
-  const coveredLeft = isWide ? RAIL_SPACE_PIXELS : 0;
-  const coveredRight = isWide && !props.isCardFolded ? CARD_SPACE_PIXELS : 0;
+  const isWide = viewportWidth > WIDE_STAGE_PIXELS && !props.isPanelHidden;
+  // Hand editing has no objects list, and its controls sit where the card does.
+  const coveredLeft = isWide && !props.handFocus ? RAIL_SPACE_PIXELS : 0;
+  const coveredRight = isWide && (!props.isCardFolded || props.handFocus) ? CARD_SPACE_PIXELS : 0;
   const startDistance = useMemo(() => {
     const halfSpread = Math.max(0, ...characters.map((character) => Math.abs(character.pose.position?.[0] ?? 0))) + 0.6;
     const freeWidth = viewportWidth - coveredLeft - coveredRight;
@@ -1032,6 +1126,10 @@ function Stage(props: StageProps) {
     onLongPress: (character, bone, clientX, clientY) => props.onMenu(character.id, bone, clientX, clientY, true),
     onTouchTarget: props.onTouchTarget,
     onTouchDrop: props.onTouchDrop,
+    // A tap on a hand opens hand editing; a drag still moves the arm.
+    onTap: (character, bone) => {
+      if (!props.handFocus && /^(wrist|thumb|index|middle|ring|pinky)_/.test(bone)) props.onEditHand(character.id, bone.slice(-1) as 'l' | 'r');
+    },
   });
   const isExporting = exportRequest !== null;
   const isShowingGuides = !isExporting || exportRequest.isShowingGuides;
@@ -1249,9 +1347,9 @@ function Stage(props: StageProps) {
         <shadowMaterial opacity={0.18} />
       </mesh>
       <PropMeshes props={props.sceneProps} selectedPropId={props.selectedPropId} isExporting={isExporting} onSelect={props.onSelectProp} onMove={props.onMoveProp} />
-      <Grid visible={isShowingGuides && !props.isShaping} infiniteGrid cellSize={0.1} sectionSize={1} cellColor="#c9ccd6" sectionColor="#9aa0b3" fadeDistance={25} position={[0, 0.001, 0]} />
+      <Grid visible={isShowingGuides && !props.isShaping && !props.handFocus} infiniteGrid cellSize={0.1} sectionSize={1} cellColor="#c9ccd6" sectionColor="#9aa0b3" fadeDistance={25} position={[0, 0.001, 0]} />
 
-      <group visible={isShowingGuides} position={[leftmost - 0.7, 0, -0.3]}>
+      <group visible={isShowingGuides && !props.handFocus} position={[leftmost - 0.7, 0, -0.3]}>
         <mesh position={[0, RULER_HEIGHT_METERS / 2, 0]}>
           <boxGeometry args={[0.008, RULER_HEIGHT_METERS, 0.008]} />
           <meshBasicMaterial color="#6b7085" />
@@ -1260,7 +1358,7 @@ function Stage(props: StageProps) {
           <mesh key={centimeters} position={[0.03, centimeters / 100, 0]}>
             <boxGeometry args={[centimeters % 50 === 0 ? 0.08 : 0.04, 0.004, 0.004]} />
             <meshBasicMaterial color="#6b7085" />
-            {centimeters % 50 === 0 && !fisheyeView.isOn && (
+            {centimeters % 50 === 0 && !fisheyeView.isOn && !props.handFocus && (
               <Html position={[0.08, 0, 0]} center={false} className="ruler-label" zIndexRange={[1, 0]}>
                 {centimeters} cm
               </Html>
@@ -1281,12 +1379,19 @@ function Stage(props: StageProps) {
             isLocked={character.isLocked === true || character.isHidden === true || (props.isShowingReference && character.id === selected?.id && character.reference?.isAdjusting === true)}
             onTapPart={props.onTapPart && ((bone, clientX, clientY) => props.onTapPart!(character.id, bone, clientX, clientY))}
             isFlat={props.isShaping}
+            handFocus={props.handFocus}
             isPicking={props.isPicking}
             onPick={(object, point) => props.onPick(character.id, object, point)}
             profile={character.profile}
             pose={character.pose}
             highlightedBones={character.id === selected?.id && !isExporting ? highlightedBones : []}
             onGrab={(grab) => {
+              if (props.handFocus) {
+                const control = CONTROL_FOR_BONE[grab.bone];
+                props.onPickHandPart(control.replace(/_[lr]$/, '') as HandPart);
+                startDrag(character, grab, [], handDragMotions(control));
+                return;
+              }
               onSelect(character.id, CONTROL_FOR_BONE[grab.bone] ?? null);
               startDrag(character, grab, props.pins[character.id] ?? []);
             }}
@@ -1312,7 +1417,7 @@ function Stage(props: StageProps) {
               onChange={(reference) => props.onUpdateReference(character.id, reference)}
             />
           )}
-          {character.id === selected?.id && !props.isCleanView && !props.isShaping && !fisheyeView.isOn && (
+          {character.id === selected?.id && !props.isCleanView && !props.isShaping && !props.handFocus && !fisheyeView.isOn && (
             <Html position={[character.pose.position?.[0] ?? 0, character.profile.heightCm / 100 + 0.12, character.pose.position?.[2] ?? 0]} center className="name-label" zIndexRange={[1, 0]}>
               {character.profile.name} · {character.profile.heightCm} cm
             </Html>
@@ -1321,6 +1426,19 @@ function Stage(props: StageProps) {
       ))}
     </>
   );
+}
+
+// The thumb's turn about its own length can't be aimed by dragging; it has its own chip.
+function handDragMotions(control: string): ReachMotion[] {
+  return Object.keys(CONTROLS[control].motions)
+    .filter((motion) => motion !== 'cmc_opposition')
+    .map((motion) => ({ control, motion }));
+}
+
+function handPartBones(part: HandPart, side: 'l' | 'r'): string[] {
+  if (part === 'wrist') return [`wrist_${side}`];
+  const fingers = part === 'all' ? ['index', 'middle', 'ring', 'pinky'] : [part];
+  return fingers.flatMap((finger) => [1, 2, 3].map((joint) => `${finger}_${joint}_${side}`));
 }
 
 export function partForControl(controlName: string): string {

@@ -8,7 +8,7 @@
 // #region Setup
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { applyHandShape, HAND_SHAPES } from './hands.ts';
+import { applyFingers, applyHandShape, copyHandToOtherSide, curlFingers, fingersCurl, HAND_SHAPES, readFingers } from './hands.ts';
 import { CONTROLS, forwardKinematics, solvePose, type Pose } from './pose.ts';
 import { buildRig, type CharacterProfile } from './rig.ts';
 import potat from '../../characters/potat.oc.json';
@@ -91,6 +91,30 @@ describe('hand shapes', () => {
 
   it('names the known shapes when one is unknown', () => {
     expect(() => applyHandShape({}, 'l', 'wave')).toThrow(/fist/);
+  });
+});
+
+describe('editing one hand', () => {
+  it('reads a shape off one hand that puts the same shape on the other', () => {
+    const posed = applyHandShape({ joints: { elbow_l: { flexion: 40 } } }, 'r', 'peace');
+    const copied = applyFingers({}, 'l', readFingers(posed, 'r'));
+    expect(readFingers(copied, 'l')).toEqual(readFingers(posed, 'r'));
+  });
+
+  it('copies the fingers and the wrist, and leaves the arm alone', () => {
+    const pose: Pose = { joints: { ...applyHandShape({}, 'l', 'point').joints, wrist_l: { flexion: 30 }, elbow_l: { flexion: 90 } } };
+    const copied = copyHandToOtherSide(pose, 'l');
+    expect(copied.joints?.index_r).toEqual(pose.joints?.index_l);
+    expect(copied.joints?.wrist_r).toEqual({ flexion: 30 });
+    expect(copied.joints?.elbow_r).toBeUndefined();
+  });
+
+  it('curls the four long fingers together and stops at their limits', () => {
+    const curled = curlFingers(applyHandShape({}, 'r', 'relaxed'), 'r', 50);
+    expect(fingersCurl(curled, 'r')).toBeCloseTo(22.5 + 50, 5);
+    expect(curled.joints?.thumb_r).toEqual(HAND_SHAPES.relaxed.fingers.thumb);
+    const tooFar = curlFingers(curled, 'r', 500);
+    for (const finger of ['index', 'middle', 'ring', 'pinky']) expect(tooFar.joints?.[`${finger}_r`]?.base_flexion).toBe(CONTROLS[`${finger}_r`].motions.base_flexion.max);
   });
 });
 // #endregion

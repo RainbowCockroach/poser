@@ -32,8 +32,9 @@ look (same shapes, lights and shadows), about 1–2 s at the default 1200×900.
 The same commands are MCP tools (`render` returns the image): `.mcp.json` registers `node src/cli/poser.ts mcp`
 for Claude Code in this repo. A good loop: change the pose, `render`, look, `check`, adjust.
 
-Hand shapes for `hand`: `relaxed`, `fist`, `flat`, `spread`, `point`, `peace`, `grip`, `pinch` (`--hand l|r|both`,
-default both). They set only the finger and thumb controls; `HAND_SHAPES` in `src/core/hands.ts` has the angles.
+Hand shapes for `hand`: `relaxed`, `fist`, `flat`, `spread`, `point`, `peace`, `grip`, `pinch`, or a `.hand.json`
+file saved in the app (`{ "format": "poser.hand/1", "name": "...", "fingers": { "index": { "base_flexion": 40 } } }`,
+left-hand terms that mean the same on the right) (`--hand l|r|both`, default both). They set only the finger and thumb controls; `HAND_SHAPES` in `src/core/hands.ts` has the angles.
 
 Body parts for `touch`, `check` and `render --focus`: `head`, `neck`, `chest`, `belly`, `hips`, and per side (`_l`/`_r`)
 `shoulder`, `upper_arm`, `elbow`, `forearm`, `hand`, `thigh`, `knee`, `shin`, `foot`. `touch` bends the

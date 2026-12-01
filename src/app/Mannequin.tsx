@@ -2,8 +2,9 @@
  * Draws one character as a segmented art mannequin: rounded segments with ball joints.
  * The bone tree comes from buildRig(profile); the pose is applied with solvePose(pose).
  * Pressing a segment reports the bone and the exact point grabbed, for selecting and drag posing.
- * While a hand or foot is small on screen, a press on a finger or toe grabs the whole hand or foot,
- * so pulling a hand moves the arm instead of bending one finger. Zoom in and the fingers take over.
+ * A press on a finger grabs the whole hand, so pulling a hand moves the arm; fingers are posed only in hand editing,
+ * where the rest of the body fades and lets presses through to the camera. A toe grabs the whole foot while the foot
+ * is small on screen.
  * Pressing the same part twice quickly asks for a closer look at it.
  */
 
@@ -19,8 +20,9 @@ import type { Grab } from './useDragPosing';
 // #region Config
 const IS_TOUCH_SCREEN = matchMedia('(pointer: coarse)').matches;
 const TOUCH_GRAB_RADIUS = 0.08;
-// A hand or foot shorter than this on screen is grabbed whole; its fingers and toes are too thin to aim at.
-const WHOLE_HAND_BELOW_PIXELS = 110;
+// A foot shorter than this on screen is grabbed whole; its toes are too thin to aim at.
+const WHOLE_FOOT_BELOW_PIXELS = 110;
+const FADED_OPACITY = 0.15;
 const DOUBLE_PRESS_MILLISECONDS = 350;
 const DOUBLE_PRESS_PIXELS = 24;
 const TAP_MILLISECONDS = 500;
@@ -46,9 +48,11 @@ interface MannequinProps {
   onTapPart?: ((bone: string, clientX: number, clientY: number) => void) | null;
   // Plain colors with no light or shading, for shaping against a picture.
   isFlat?: boolean;
+  // Hand editing: only this hand is solid and can be grabbed, one finger at a time.
+  handFocus?: 'l' | 'r' | null;
 }
 
-export function Mannequin({ characterId, profile, pose, highlightedBones, targetBone, pinnedBones, isPencilOnly, isLocked, isPicking, onPick, onGrab, onLookCloser, onMenu, onTapPart, isFlat = false }: MannequinProps) {
+export function Mannequin({ characterId, profile, pose, highlightedBones, targetBone, pinnedBones, isPencilOnly, isLocked, isPicking, onPick, onGrab, onLookCloser, onMenu, onTapPart, isFlat = false, handFocus = null }: MannequinProps) {
   const rig = useMemo(() => buildRig(profile), [profile]);
   const camera = useThree((state) => state.camera);
   const viewportHeight = useThree((state) => state.size.height);
@@ -68,6 +72,7 @@ export function Mannequin({ characterId, profile, pose, highlightedBones, target
         target: new MeshBasicMaterial({ color: '#7d79f0' }),
         pinned: new MeshBasicMaterial({ color: base.clone().lerp(new Color('#ff8a3d'), 0.45) }),
         hover: new MeshBasicMaterial({ color: base.clone().lerp(new Color('#ffffff'), 0.3) }),
+        faded: new MeshBasicMaterial({ color: base, transparent: true, opacity: FADED_OPACITY, depthWrite: false }),
       };
     }
     return {
@@ -78,6 +83,7 @@ export function Mannequin({ characterId, profile, pose, highlightedBones, target
       target: new MeshStandardMaterial({ color: '#7d79f0', emissive: '#3d4fd6', emissiveIntensity: 0.35, roughness: 0.5 }),
       pinned: new MeshStandardMaterial({ color: base.clone().lerp(new Color('#ff8a3d'), 0.45), roughness: 0.6 }),
       hover: new MeshStandardMaterial({ color: base.clone().lerp(new Color('#ffffff'), 0.3), emissive: '#ff6a00', emissiveIntensity: 0.12, roughness: 0.6 }),
+      faded: new MeshStandardMaterial({ color: base, roughness: 0.65, transparent: true, opacity: FADED_OPACITY, depthWrite: false }),
     };
   }, [profile.color, isFlat]);
 
@@ -95,7 +101,7 @@ export function Mannequin({ characterId, profile, pose, highlightedBones, target
       (bone.parent ? boneGroups[bone.parent] : root).add(group);
 
       // Fingers can't hit a hand a few pixels wide; on touch screens an invisible ball around each hand and foot catches the press.
-      // It covers the fingers and toes too, which stay posable with the sliders.
+      // It covers the fingers and toes too; fingers are posed in hand editing, which looks past it.
       if (IS_TOUCH_SCREEN && /^(wrist|ankle)_/.test(bone.name)) {
         const palmOrFoot = bone.shapes.find((shape) => shape.kind === 'capsule');
         if (palmOrFoot?.kind === 'capsule') {
@@ -107,7 +113,7 @@ export function Mannequin({ characterId, profile, pose, highlightedBones, target
           const radius = Math.max(TOUCH_GRAB_RADIUS, start.distanceTo(end) * (isHand ? 1.25 : 0.8));
           const grabArea = new Mesh(new SphereGeometry(radius, 12, 8).translate(center.x, center.y, center.z), materials.body);
           grabArea.visible = false;
-          grabArea.userData = { bone: bone.name };
+          grabArea.userData = { bone: bone.name, isGrabArea: true };
           group.add(grabArea);
           grabAreas.push(grabArea);
         }
@@ -143,10 +149,12 @@ export function Mannequin({ characterId, profile, pose, highlightedBones, target
       const bone: string = mesh.userData.bone;
       const isHovered = hoveredControl !== null && CONTROL_FOR_BONE[bone] === hoveredControl;
       const isPinned = pinnedBones.includes(bone);
-      mesh.material = bone === targetBone ? materials.target : highlightedBones.includes(bone) ? materials.highlight : isHovered ? materials.hover : isPinned ? materials.pinned : mesh.userData.material;
+      const isFaded = handFocus !== null && !isHandBone(bone, handFocus);
+      mesh.castShadow = !isFaded;
+      mesh.material = isFaded ? materials.faded : bone === targetBone ? materials.target : highlightedBones.includes(bone) ? materials.highlight : isHovered ? materials.hover : isPinned ? materials.pinned : mesh.userData.material;
     }
     invalidate();
-  }, [model, materials, highlightedBones, hoveredControl, targetBone, pinnedBones.join()]);
+  }, [model, materials, highlightedBones, hoveredControl, targetBone, pinnedBones.join(), handFocus]);
 
   useLayoutEffect(() => {
     model.root.userData.characterId = characterId;
@@ -168,14 +176,15 @@ export function Mannequin({ characterId, profile, pose, highlightedBones, target
   const grabbedBoneGroup = (object: Object3D, point: Vector3): Object3D => {
     const boneGroup = object.parent!;
     const side = boneGroup.name.slice(-1);
-    const whole = /^(thumb|index|middle|ring|pinky)_\d_[lr]$/.test(boneGroup.name) ? `wrist_${side}` : /^toes_[lr]$/.test(boneGroup.name) ? `ankle_${side}` : null;
-    if (!whole) return boneGroup;
-    const palmOrFoot = rig.bones.find((bone) => bone.name === whole)?.shapes.find((shape) => shape.kind === 'capsule');
-    if (palmOrFoot?.kind !== 'capsule') return boneGroup;
-    // A hand is about twice its palm; a foot is a little longer than its capsule because of the toes.
-    const length = new Vector3(...palmOrFoot.start).distanceTo(new Vector3(...palmOrFoot.end)) * (whole.startsWith('wrist') ? 2 : 1.3);
+    if (handFocus) return boneGroup;
+    if (/^(thumb|index|middle|ring|pinky)_\d_[lr]$/.test(boneGroup.name)) return model.boneGroups[`wrist_${side}`];
+    if (!/^toes_[lr]$/.test(boneGroup.name)) return boneGroup;
+    const foot = rig.bones.find((bone) => bone.name === `ankle_${side}`)?.shapes.find((shape) => shape.kind === 'capsule');
+    if (foot?.kind !== 'capsule') return boneGroup;
+    // A foot is a little longer than its capsule because of the toes.
+    const length = new Vector3(...foot.start).distanceTo(new Vector3(...foot.end)) * 1.3;
     const metersPerPixel = camera instanceof PerspectiveCamera ? (2 * Math.tan((camera.fov * Math.PI) / 360) * camera.position.distanceTo(point)) / viewportHeight : 1 / camera.zoom;
-    return length / metersPerPixel < WHOLE_HAND_BELOW_PIXELS ? model.boneGroups[whole] : boneGroup;
+    return length / metersPerPixel < WHOLE_FOOT_BELOW_PIXELS ? model.boneGroups[`ankle_${side}`] : boneGroup;
   };
 
   const handlePointerDown = (event: ThreeEvent<PointerEvent>) => {
@@ -190,6 +199,16 @@ export function Mannequin({ characterId, profile, pose, highlightedBones, target
     if (isLocked) return;
     const boneGroup = grabbedBoneGroup(event.object, event.point);
     const { clientX, clientY } = event.nativeEvent;
+
+    // The faded body and the big touch ball let the press through to the fingers behind them, or to the camera.
+    if (handFocus) {
+      if (event.object.userData.isGrabArea || !isHandBone(boneGroup.name, handFocus)) return;
+      if (event.nativeEvent.button !== 0 || event.nativeEvent.altKey) return;
+      if (isPencilOnly && event.nativeEvent.pointerType === 'touch') return;
+      event.stopPropagation();
+      onGrab({ bone: boneGroup.name, localPoint: boneGroup.worldToLocal(event.point.clone()).toArray(), worldPoint: event.point.clone(), pointerId: event.pointerId, pointerType: event.nativeEvent.pointerType, clientX, clientY });
+      return;
+    }
 
     if (onTapPart) {
       if (event.nativeEvent.button !== 0) return;
@@ -243,8 +262,10 @@ export function Mannequin({ characterId, profile, pose, highlightedBones, target
   // Fingers have no hover: a tap would leave the highlight stuck on.
   const handlePointerMove = (event: ThreeEvent<PointerEvent>) => {
     if (event.nativeEvent.pointerType === 'touch' || (isLocked && !isPicking)) return;
+    const bone = grabbedBoneGroup(event.object, event.point).name;
+    if (handFocus && (event.object.userData.isGrabArea || !isHandBone(bone, handFocus))) return;
     event.stopPropagation();
-    const control = CONTROL_FOR_BONE[grabbedBoneGroup(event.object, event.point).name] ?? null;
+    const control = CONTROL_FOR_BONE[bone] ?? null;
     if (control !== hoveredControl) setHoveredControl(control);
   };
 
@@ -253,6 +274,10 @@ export function Mannequin({ characterId, profile, pose, highlightedBones, target
 // #endregion
 
 // #region Helpers
+function isHandBone(bone: string, side: 'l' | 'r') {
+  return bone === `wrist_${side}` || new RegExp(`^(thumb|index|middle|ring|pinky)_\\d_${side}$`).test(bone);
+}
+
 function shapeGeometry(shape: Shape): BufferGeometry {
   if (shape.kind === 'ball') return new SphereGeometry(shape.radius, 20, 14).translate(...shape.center);
   if (shape.kind === 'ellipsoid') return new SphereGeometry(1, 28, 18).scale(...shape.radii).translate(...shape.center);

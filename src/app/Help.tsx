@@ -10,6 +10,7 @@ import { Icon } from './Icon';
 // #region Config
 const POINTER_ROWS: { action: string; mouse: string; touch: string }[] = [
   { action: 'Bend or move a part', mouse: 'Drag it', touch: 'Drag it with a finger or the pencil' },
+  { action: 'Pose the fingers', mouse: 'Click a hand, then drag a finger', touch: 'Tap a hand, then drag a finger' },
   { action: 'Twist a part', mouse: 'Drag along the ring around it', touch: 'Drag along the ring around it' },
   { action: 'Turn the character', mouse: 'Drag along the ring on the floor', touch: 'Drag along the ring on the floor' },
   { action: 'Reset, copy, pin a part', mouse: 'Right-click it', touch: 'Hold it still for a moment' },
@@ -36,6 +37,7 @@ const KEY_ROWS: { keys: string[]; action: string }[] = [
   { keys: ['Delete'], action: 'Remove the selected character, prop or light (undo brings it back)' },
   { keys: ['H'], action: 'Hide the controls for a clean view to draw from' },
   { keys: ['Esc'], action: 'Deselect' },
+  { keys: ['0', '1–5', 'W'], action: 'Editing a hand: all fingers, thumb to pinky, wrist; arrows change the value, Esc leaves' },
 ];
 // #endregion
 
@@ -57,7 +59,7 @@ export function Help({ isPencilOnly, onChangePencilOnly, onClose, onHideControls
             <Icon name="close" />
           </button>
         </header>
-        <p className="hint">While a hand is small on screen, dragging it moves the whole arm. Look closer at the hand to pose single fingers.</p>
+        <p className="hint">Dragging a hand moves the whole arm. Click or tap a hand to pose its fingers, one at a time.</p>
         <table>
           <thead>
             <tr>

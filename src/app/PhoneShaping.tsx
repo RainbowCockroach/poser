@@ -71,7 +71,7 @@ const RULER_START_PIXELS = 10;
 const HOLD_REPEAT_DELAY_MILLISECONDS = 400;
 const HOLD_REPEAT_EVERY_MILLISECONDS = 90;
 
-interface Adjustable {
+export interface Adjustable {
   key: string;
   label: string;
   chipLabel: string;
@@ -288,7 +288,7 @@ export function ShapingScreen({ character, measure, onPickMeasure, onUpdateChara
   );
 }
 
-function AdjustRow({ adjustable, endButton }: { adjustable: Adjustable; endButton: ReactNode }) {
+export function AdjustRow({ adjustable, endButton }: { adjustable: Adjustable; endButton: ReactNode }) {
   const [typed, setTyped] = useState<string | null>(null);
   const [rulerShift, setRulerShift] = useState(0);
   const holdTimer = useRef(0);

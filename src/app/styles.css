@@ -1332,7 +1332,10 @@ select,
 /* While shaping, only the stage and these controls show. */
 .app.is-shaping .topbar,
 .app.is-shaping .outliner,
-.app.is-shaping .card {
+.app.is-shaping .card,
+.app.is-hand-editing .topbar,
+.app.is-hand-editing .outliner,
+.app.is-hand-editing .card {
   display: none;
 }
 
@@ -1484,6 +1487,83 @@ select,
 
 .shaping-chips button.is-action {
   border-style: dashed;
+}
+
+.shaping-chips.is-motions {
+  margin-top: 6px;
+}
+
+.shaping-chips.is-motions button {
+  min-height: 30px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.shaping-chips.is-motions button.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+/* Wider screens: the hand controls take the card's place on the right, so the hand stays in view. */
+@media (min-width: 761px) {
+  .shaping-controls.hand-controls {
+    top: 64px;
+    right: 10px;
+    bottom: auto;
+    left: auto;
+    width: 320px;
+    padding-top: 12px;
+    border-radius: 14px;
+    transform: none;
+    box-shadow: 0 6px 24px #0002;
+  }
+
+  .hand-controls .shaping-chips {
+    flex-wrap: wrap;
+  }
+}
+
+/* Hand shapes scroll sideways in one row, so the hand keeps most of the screen. */
+.hand-shape-strip {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 0 12px;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.hand-shape-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.hand-shape-strip .tile {
+  flex: 0 0 58px;
+  width: 58px;
+}
+
+.hand-actions {
+  display: flex;
+  gap: 6px;
+  padding: 10px 12px 0;
+}
+
+.hand-actions > * {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 6px;
+  white-space: nowrap;
+}
+
+.hand-actions {
+  flex-wrap: wrap;
+}
+
+.hand-actions input {
+  flex: 1 1 100%;
 }
 
 .adjust-row {
