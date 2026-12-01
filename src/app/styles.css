@@ -1243,11 +1243,6 @@ select,
   font-size: 17px;
 }
 
-.shaping-topbar button.is-picture {
-  border-color: #ff8a3d;
-  background: #ff8a3d;
-  color: #1d2030;
-}
 
 .shaping-title {
   flex: 0 1 auto;
@@ -1272,6 +1267,7 @@ select,
 }
 
 .shaping-controls {
+  position: relative;
   order: 2;
   flex-shrink: 0;
   padding: 8px 0 max(12px, env(safe-area-inset-bottom));
@@ -1291,6 +1287,53 @@ select,
     border: 1px solid var(--border);
     border-radius: 14px 14px 0 0;
   }
+}
+
+/* Floats at the bottom-right of the stage, just above the bar it switches. */
+.shaping-switch {
+  position: absolute;
+  right: 12px;
+  bottom: calc(100% + 10px);
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  box-shadow: 0 2px 10px #0002;
+}
+
+.shaping-switch button {
+  min-height: 38px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 19px;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.shaping-switch button.is-active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.shaping-switch button.is-picture {
+  background: #ff8a3d;
+  color: #1d2030;
+}
+
+.add-picture-button {
+  display: flex;
+  width: calc(100% - 24px);
+  min-height: 108px;
+  margin: 0 12px;
+  border: 2px dashed var(--accent);
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 650;
 }
 
 .shaping-chips {

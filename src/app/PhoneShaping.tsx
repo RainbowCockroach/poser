@@ -158,7 +158,10 @@ export function ShapingScreen({ character, measure, onPickMeasure, onUpdateChara
   const chips = useRef<HTMLDivElement>(null);
   const { profile } = character;
   const reference = character.reference;
-  const isPlacingPicture = reference?.isAdjusting === true;
+  // The picture side can be open with no picture yet; then it only offers to add one.
+  const [isPictureSide, setIsPictureSide] = useState(reference?.isAdjusting === true);
+  const isPlacingPicture = isPictureSide && !!reference;
+  const isAddingPicture = isPictureSide && !reference;
 
   const shapeAdjustables: Adjustable[] = MEASURES.map((entry) => {
     const value = readMeasure(profile, entry);
@@ -191,6 +194,11 @@ export function ShapingScreen({ character, measure, onPickMeasure, onUpdateChara
     chips.current?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
   }, [activeKey, isPlacingPicture]);
 
+  const switchSide = (toPicture: boolean) => {
+    setIsPictureSide(toPicture);
+    if (reference && reference.isAdjusting !== toPicture) setReference({ isAdjusting: toPicture });
+  };
+
   const pickPicture = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -203,17 +211,9 @@ export function ShapingScreen({ character, measure, onPickMeasure, onUpdateChara
     <>
       <div className="shaping-topbar">
         <button onClick={onDone}>‹ Done</button>
-        <strong className="shaping-title">{isPlacingPicture ? 'Picture' : `${profile.name} · ${profile.heightCm} cm`}</strong>
-        <button
-          className={isPlacingPicture ? 'is-picture' : ''}
-          aria-pressed={isPlacingPicture}
-          onClick={() => {
-            if (!reference) filePicker.current?.click();
-            else setReference({ isAdjusting: !isPlacingPicture });
-          }}
-        >
-          Picture
-        </button>
+        <strong className="shaping-title">
+          {profile.name} · {profile.heightCm} cm
+        </strong>
         <button className="icon-button" onClick={() => onTravel('undo')} disabled={!canUndo} aria-label="Undo">
           ↶
         </button>
@@ -223,30 +223,45 @@ export function ShapingScreen({ character, measure, onPickMeasure, onUpdateChara
         <input ref={filePicker} type="file" accept="image/*" onChange={pickPicture} hidden />
       </div>
       <div className="shaping-controls">
-        {isPlacingPicture && <p className="shaping-hint">One finger moves the picture · pinch zooms · corners resize</p>}
-        <div className="shaping-chips" ref={chips}>
-          {adjustables.map((entry) => (
-            <button
-              key={entry.key}
-              className={entry.key === active?.key ? 'is-active' : ''}
-              aria-pressed={entry.key === active?.key}
-              onClick={() => (isPlacingPicture ? setPictureKey(entry.key) : onPickMeasure(entry.key as MeasureKey))}
-            >
-              {entry.chipLabel}
-            </button>
-          ))}
-          {isPlacingPicture && (
-            <>
-              <button className="is-action" onClick={() => filePicker.current?.click()}>
-                Change…
-              </button>
-              <button className="is-action" onClick={() => setReference({ offset: [0, 0], height: profile.heightCm / 100, stretch: 1 })}>
-                Fit
-              </button>
-            </>
-          )}
+        <div className="shaping-switch" role="tablist" aria-label="What to adjust">
+          <button role="tab" aria-selected={!isPictureSide} className={isPictureSide ? '' : 'is-active'} onClick={() => switchSide(false)}>
+            Body
+          </button>
+          <button role="tab" aria-selected={isPictureSide} className={isPictureSide ? 'is-active is-picture' : ''} onClick={() => switchSide(true)}>
+            Picture
+          </button>
         </div>
-        {active && (
+        {isAddingPicture && (
+          <button className="add-picture-button" onClick={() => filePicker.current?.click()}>
+            Add reference image
+          </button>
+        )}
+        {isPlacingPicture && <p className="shaping-hint">One finger moves the picture · pinch zooms · corners resize</p>}
+        {!isAddingPicture && (
+          <div className="shaping-chips" ref={chips}>
+            {adjustables.map((entry) => (
+              <button
+                key={entry.key}
+                className={entry.key === active?.key ? 'is-active' : ''}
+                aria-pressed={entry.key === active?.key}
+                onClick={() => (isPlacingPicture ? setPictureKey(entry.key) : onPickMeasure(entry.key as MeasureKey))}
+              >
+                {entry.chipLabel}
+              </button>
+            ))}
+            {isPlacingPicture && (
+              <>
+                <button className="is-action" onClick={() => filePicker.current?.click()}>
+                  Change…
+                </button>
+                <button className="is-action" onClick={() => setReference({ offset: [0, 0], height: profile.heightCm / 100, stretch: 1 })}>
+                  Fit
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {active && !isAddingPicture && (
           <AdjustRow
             adjustable={active}
             endButton={
