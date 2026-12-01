@@ -847,6 +847,9 @@ function PoseCard(props: PoseCardProps) {
           {!selectedControl && (
             <>
             <h3>Place</h3>
+            <button onClick={() => setPose(dropToFloor(buildRig(profile), { ...pose, position: [0, 0, 0] }, []))} title="Stand it on the ground in the middle of the stage, keeping its pose and heading">
+              Move to origin
+            </button>
             <PlaceRuler label="Left / right" value={position[0]} onChange={(x) => setPose({ position: [x, position[1], position[2]] })} />
             <PlaceRuler label="Back / front" value={position[2]} onChange={(z) => setPose({ position: [position[0], position[1], z] })} />
             <PlaceRuler label="Up / down" value={position[1]} onChange={(y) => setPose({ position: [position[0], y, position[2]] })} />
