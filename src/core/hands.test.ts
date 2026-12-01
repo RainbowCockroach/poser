@@ -44,7 +44,7 @@ describe('hand shapes', () => {
   it('sets one hand or both, and keeps the rest of the pose', () => {
     const start: Pose = { position: [1, 0, 0], joints: { wrist_l: { flexion: 30 }, index_r: { base_flexion: 40 } } };
     const left = applyHandShape(start, 'l', 'fist');
-    expect(left.joints?.index_l?.base_flexion).toBe(85);
+    expect(left.joints?.index_l).toEqual(HAND_SHAPES.fist.fingers.index);
     expect(left.joints?.index_r?.base_flexion).toBe(40);
     expect(left.joints?.wrist_l?.flexion).toBe(30);
     expect(left.position).toEqual([1, 0, 0]);
@@ -110,8 +110,8 @@ describe('editing one hand', () => {
   });
 
   it('curls the four long fingers together and stops at their limits', () => {
-    const curled = curlFingers(applyHandShape({}, 'r', 'relaxed'), 'r', 50);
-    expect(fingersCurl(curled, 'r')).toBeCloseTo(22.5 + 50, 5);
+    const curled = curlFingers(applyHandShape({}, 'r', 'relaxed'), 'r', 40);
+    expect(fingersCurl(curled, 'r')).toBeCloseTo(fingersCurl(applyHandShape({}, 'r', 'relaxed'), 'r') + 40, 5);
     expect(curled.joints?.thumb_r).toEqual(HAND_SHAPES.relaxed.fingers.thumb);
     const tooFar = curlFingers(curled, 'r', 500);
     for (const finger of ['index', 'middle', 'ring', 'pinky']) expect(tooFar.joints?.[`${finger}_r`]?.base_flexion).toBe(CONTROLS[`${finger}_r`].motions.base_flexion.max);

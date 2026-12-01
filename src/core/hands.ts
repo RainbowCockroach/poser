@@ -32,23 +32,29 @@ export const FINGER_CONTROLS = ['thumb', 'index', 'middle', 'ring', 'pinky'];
 const LONG_FINGERS = ['index', 'middle', 'ring', 'pinky'];
 const SPREADING_FINGERS = ['index', 'ring', 'pinky'];
 
-const CURLED = { base_flexion: 85, middle_flexion: 100 };
-const THUMB_OVER_FINGERS = { cmc_flexion: -10, cmc_abduction: -10, cmc_opposition: -10, mcp_flexion: 30, ip_flexion: 45 };
-
 export const HAND_SHAPES: Record<string, HandShape> = {
+  // The resting cascade: each finger a little more curled than the one before it (Neff & Seidel 2006, between the
+  // hanging and the weightless measurements), the thumb loosely beside the index.
   relaxed: {
     label: 'Relaxed',
     fingers: {
-      thumb: { cmc_flexion: 5, cmc_abduction: 5, mcp_flexion: 10, ip_flexion: 15 },
-      index: { base_flexion: 15, middle_flexion: 20 },
-      middle: { base_flexion: 20, middle_flexion: 25 },
-      ring: { base_flexion: 25, middle_flexion: 30 },
-      pinky: { base_flexion: 30, middle_flexion: 35 },
+      thumb: { cmc_flexion: 8, cmc_abduction: 5, cmc_opposition: 15, mcp_flexion: 15, ip_flexion: 25 },
+      index: { base_flexion: 22, middle_flexion: 32 },
+      middle: { base_flexion: 30, middle_flexion: 42 },
+      ring: { base_flexion: 37, spread: 2, middle_flexion: 50 },
+      pinky: { base_flexion: 44, spread: 4, middle_flexion: 56 },
     },
   },
+  // The curled fingers close in toward the base of the thumb, and the thumb lies across the index and middle fingers.
   fist: {
     label: 'Fist',
-    fingers: { thumb: THUMB_OVER_FINGERS, index: CURLED, middle: CURLED, ring: CURLED, pinky: CURLED },
+    fingers: {
+      thumb: { cmc_flexion: 10, cmc_abduction: -5, cmc_opposition: 10, mcp_flexion: 35, ip_flexion: 45 },
+      index: { base_flexion: 82, spread: 5, middle_flexion: 95 },
+      middle: { base_flexion: 86, middle_flexion: 98 },
+      ring: { base_flexion: 89, spread: -8, middle_flexion: 100 },
+      pinky: { base_flexion: 90, spread: -15, middle_flexion: 100 },
+    },
   },
   flat: {
     label: 'Flat',
@@ -65,32 +71,46 @@ export const HAND_SHAPES: Record<string, HandShape> = {
     },
   },
   point: {
-    label: 'Point',
-    fingers: { thumb: { cmc_flexion: 10, cmc_abduction: -5, cmc_opposition: -10, mcp_flexion: 20, ip_flexion: 35 }, index: {}, middle: CURLED, ring: CURLED, pinky: CURLED },
+    label: 'Pointing',
+    fingers: {
+      thumb: { cmc_flexion: 12, cmc_abduction: -5, cmc_opposition: -8, mcp_flexion: 25, ip_flexion: 40 },
+      index: { base_flexion: 2, middle_flexion: 6 },
+      middle: { base_flexion: 82, middle_flexion: 95 },
+      ring: { base_flexion: 86, middle_flexion: 100 },
+      pinky: { base_flexion: 90, middle_flexion: 100 },
+    },
   },
   peace: {
     label: 'Peace',
-    fingers: { thumb: { cmc_flexion: 40, cmc_abduction: 10, cmc_opposition: -5, mcp_flexion: -10, ip_flexion: 35 }, index: { spread: 12 }, middle: { spread: -12 }, ring: CURLED, pinky: CURLED },
-  },
-  // Fitted around a handle about 4.5 cm thick that crosses the palm slightly diagonally, as in holding a hammer.
-  grip: {
-    label: 'Grip',
     fingers: {
-      thumb: { cmc_flexion: 20, cmc_abduction: 10, cmc_opposition: 35, mcp_flexion: 10, ip_flexion: -15 },
-      index: { base_flexion: 37.5, middle_flexion: 50 },
-      middle: { base_flexion: 50, middle_flexion: 60 },
-      ring: { base_flexion: 60, middle_flexion: 52.5 },
-      pinky: { base_flexion: 60, middle_flexion: 35 },
+      thumb: { cmc_flexion: 40, cmc_abduction: 10, cmc_opposition: -5, mcp_flexion: 0, ip_flexion: 45 },
+      index: { base_flexion: 5, spread: 17, middle_flexion: 8 },
+      middle: { base_flexion: 5, spread: -15, middle_flexion: 8 },
+      ring: { base_flexion: 85, middle_flexion: 100 },
+      pinky: { base_flexion: 90, middle_flexion: 100 },
     },
   },
+  // Around a handle about 3.5-4 cm thick running diagonally across the palm (hammer, bat), so the fingers curl more
+  // toward the pinky; the thumb wraps the other side and rests on the index and middle fingers.
+  grip: {
+    label: 'Strong grip',
+    fingers: {
+      thumb: { cmc_flexion: 20, cmc_abduction: 20, cmc_opposition: -10, mcp_flexion: 10, ip_flexion: 35 },
+      index: { base_flexion: 42.5, middle_flexion: 50 },
+      middle: { base_flexion: 52.5, middle_flexion: 55 },
+      ring: { base_flexion: 62.5, middle_flexion: 45 },
+      pinky: { base_flexion: 60, middle_flexion: 30 },
+    },
+  },
+  // Tip to tip; the index angles are close to a measured precision pinch (Domalain 2011: MCP 53, PIP 44).
   pinch: {
     label: 'Pinch',
     fingers: {
-      thumb: { cmc_flexion: 20, cmc_abduction: 20, mcp_flexion: 20, ip_flexion: -15 },
-      index: { base_flexion: 75, middle_flexion: 30 },
-      middle: { base_flexion: 10, middle_flexion: 10, spread: -5 },
-      ring: { base_flexion: 15, middle_flexion: 15, spread: 5 },
-      pinky: { base_flexion: 20, middle_flexion: 20, spread: 12 },
+      thumb: { cmc_flexion: 15, cmc_abduction: 0, cmc_opposition: 30, mcp_flexion: 15, ip_flexion: 20 },
+      index: { base_flexion: 55, middle_flexion: 55 },
+      middle: { base_flexion: 25, spread: -3, middle_flexion: 30 },
+      ring: { base_flexion: 32, spread: 3, middle_flexion: 38 },
+      pinky: { base_flexion: 40, spread: 8, middle_flexion: 45 },
     },
   },
 };
