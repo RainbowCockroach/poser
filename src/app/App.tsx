@@ -654,7 +654,7 @@ export function App() {
           }}
         >
           <Stage
-            characters={shapingCharacter ? [{ ...shapingCharacter, isHidden: false, isLocked: false }] : characters}
+            characters={shapingCharacter ? [{ ...shapingCharacter, pose: restPoseAt(shapingCharacter.pose), isHidden: false, isLocked: false }] : characters}
             sceneProps={shapingCharacter ? [] : sceneProps}
             lights={shapingCharacter ? [] : lights}
             isShaping={!!shapingCharacter}
@@ -973,7 +973,7 @@ interface StageProps {
   onUpdateReference: (id: string, reference: ReferencePicture | undefined) => void;
   // Only the shaping character, flat colors, no grid or name label.
   isShaping: boolean;
-  // Reference pictures are for shaping the body (the phone shaping screen, the computer Body tab); posing never shows them.
+  // Reference pictures are for shaping the body (the phone shaping screen, the computer Model tab); posing never shows them.
   isShowingReference: boolean;
   // Set while shaping: a tap on a body part picks what to change instead of posing it.
   onTapPart: ((characterId: string, bone: string, clientX: number, clientY: number) => void) | null;
@@ -1355,6 +1355,12 @@ export function newCharacterId() {
 export function newLightId() {
   idCounter += 1;
   return `light-${idCounter}`;
+}
+
+// Shaping shows the body standing straight and facing the camera, where it stands; its real pose is untouched.
+function restPoseAt(pose: Pose): Pose {
+  const [x, , z] = pose.position ?? [0, 0, 0];
+  return { position: [x, 0, z] };
 }
 
 export function newPropId() {

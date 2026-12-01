@@ -511,6 +511,11 @@ select,
   padding: 4px 16px 16px;
 }
 
+/* The grab bar only shows on phones, where the card is a bottom sheet. */
+.sheet-handle {
+  display: none;
+}
+
 .card.is-collapsed .card-body {
   display: none;
 }
@@ -575,6 +580,29 @@ select,
 }
 
 @media (max-width: 760px) {
+  .card.has-sheet-height {
+    max-height: none;
+  }
+
+  .sheet-handle {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-shrink: 0;
+    height: 22px;
+    margin-bottom: -6px;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .sheet-handle::before {
+    content: '';
+    width: 40px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--border);
+  }
+
   .card {
     position: relative;
     top: auto;
@@ -762,6 +790,52 @@ select,
 /* #endregion */
 
 /* #region Picture tiles */
+.chip-switch {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+
+.chip-switch button {
+  flex: 1;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+  font-weight: 600;
+}
+
+.chip-switch.is-small button {
+  flex: 0 1 auto;
+  min-height: 32px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.save-pose-row {
+  margin-top: 8px;
+}
+
+.save-pose-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.link-button {
+  min-height: 0;
+  margin-top: 6px;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+}
+
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));

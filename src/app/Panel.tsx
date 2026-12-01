@@ -9,7 +9,7 @@
  */
 
 // #region Setup
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { CONTROLS, copyLimbToOtherSide, mirrorPose, type Pose, type PoseFile } from '../core/pose';
 import { dropToFloor, type Pin } from '../core/reach';
 import { MAX_SHARE_LINK_LENGTH, packForLink, readShareHash, shareLink, unpackFromLink, type SharedKind } from '../core/share';
@@ -36,8 +36,8 @@ export type ViewName = 'front' | 'side' | 'back' | 'three-quarter';
 
 const CHARACTER_TABS: { mode: Mode; label: string }[] = [
   { mode: 'pose', label: 'Pose' },
-  { mode: 'library', label: 'Library' },
-  { mode: 'body', label: 'Body' },
+  { mode: 'library', label: 'Presets' },
+  { mode: 'body', label: 'Model' },
 ];
 
 const VIEW_BUTTONS: { view: ViewName; label: string; key: string }[] = [
@@ -72,10 +72,15 @@ const PROPORTION_SLIDERS: { key: keyof CharacterProfile['proportions'] | 'torsoL
 const TORSO_WEIGHT = 2.25;
 const LEG_WEIGHT = 3.9;
 
+const SHEET_MAX_SHARE = 0.88;
+const SHEET_MIN_PIXELS = 140;
+const SHEET_FOLD_BELOW_PIXELS = 130;
+const SHEET_DRAG_START_PIXELS = 6;
+
 const HAND_SIDES: { side: HandSide; label: string }[] = [
   { side: 'both', label: 'Both hands' },
-  { side: 'l', label: 'Left hand' },
-  { side: 'r', label: 'Right hand' },
+  { side: 'l', label: 'Left' },
+  { side: 'r', label: 'Right' },
 ];
 
 const LIGHT_KINDS: { kind: LightKind; label: string }[] = [
@@ -168,6 +173,11 @@ export function Panel(props: PanelProps) {
   const [isExportChoicesOpen, setIsExportChoicesOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [sharedLink, setSharedLink] = useState('');
+  // Kept here, not in the Presets card, so "Hands" in the Pose card can open it on the hand being posed.
+  const [presetsView, setPresetsView] = useState<'poses' | 'hands'>('poses');
+  // Phones: the card is a bottom sheet the grab bar pulls taller or folds down to its title; null = its usual height.
+  const [sheetHeight, setSheetHeight] = useState<number | null>(null);
+  const [presetsHandSide, setPresetsHandSide] = useState<HandSide>('both');
   const [isShowingMore, setIsShowingMore] = useState(() => {
     try {
       return localStorage.getItem(SHOW_MORE_STORAGE_KEY) === 'yes';
@@ -366,6 +376,43 @@ export function Panel(props: PanelProps) {
     setMessage('Scene reset. Undo brings the old one back.');
   };
 
+  const startSheetDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const handle = event.currentTarget;
+    const card = handle.parentElement!;
+    handle.setPointerCapture(event.pointerId);
+    const { pointerId, clientY: startY } = event;
+    const startHeight = card.getBoundingClientRect().height;
+    const tallest = window.innerHeight * SHEET_MAX_SHARE;
+    let isDragging = false;
+
+    const handleMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      const pulled = startY - moveEvent.clientY;
+      if (!isDragging && Math.abs(pulled) < SHEET_DRAG_START_PIXELS) return;
+      isDragging = true;
+      if (props.isCardFolded) props.onFoldCard(false);
+      setSheetHeight(Math.min(tallest, Math.max(SHEET_MIN_PIXELS, startHeight + pulled)));
+    };
+    const handleEnd = (endEvent: PointerEvent) => {
+      if (endEvent.pointerId !== pointerId) return;
+      handle.removeEventListener('pointermove', handleMove);
+      handle.removeEventListener('pointerup', handleEnd);
+      handle.removeEventListener('pointercancel', handleEnd);
+      if (!isDragging) {
+        props.onFoldCard(!props.isCardFolded);
+        return;
+      }
+      // Let go low enough and it folds down to just its title bar.
+      if (startHeight + (startY - endEvent.clientY) < SHEET_FOLD_BELOW_PIXELS) {
+        props.onFoldCard(true);
+        setSheetHeight(null);
+      }
+    };
+    handle.addEventListener('pointermove', handleMove);
+    handle.addEventListener('pointerup', handleEnd);
+    handle.addEventListener('pointercancel', handleEnd);
+  };
+
   const isCharacterMode = mode === 'pose' || mode === 'library' || mode === 'body';
   const isTouchBody = props.isPhoneLayout && mode === 'body' && !!selected && !selected.isLocked;
   const saveToMyCharacters = () => {
@@ -533,7 +580,17 @@ export function Panel(props: PanelProps) {
         onAddLight={addLight}
       />
 
-      <aside className={props.isCardFolded ? 'card is-collapsed' : 'card'} aria-label={cardTitle}>
+      <aside
+        className={['card', props.isCardFolded && 'is-collapsed', sheetHeight !== null && 'has-sheet-height'].filter(Boolean).join(' ')}
+        style={props.isPhoneLayout && !props.isCardFolded && sheetHeight !== null ? { height: sheetHeight } : undefined}
+        aria-label={cardTitle}
+      >
+        <div
+          className="sheet-handle"
+          role="button"
+          aria-label={props.isCardFolded ? 'Show the card' : 'Fold the card away'}
+          onPointerDown={startSheetDrag}
+        />
         <header className="card-header">
           {/* On phones the title opens the objects list, to switch to another character without finding it on the stage. */}
           <button className="card-title" onClick={() => setIsLayersOpen(true)} aria-label={`${cardTitle}: pick another object`}>
@@ -566,8 +623,32 @@ export function Panel(props: PanelProps) {
             </>
           )}
           {isCharacterMode && selected?.isLocked && <LockedCard name={selected.profile.name} onUnlock={() => props.onToggleLock({ kind: 'character', id: selected.id })} onRemove={() => props.onRemoveObject({ kind: 'character', id: selected.id })} />}
-          {selected && !selected.isLocked && mode === 'pose' && <PoseCard {...props} selected={selected} isShowingMore={isShowingMore} onToggleMore={toggleMore} />}
-          {selected && !selected.isLocked && mode === 'library' && <LibraryCard {...props} selected={selected} myPoses={myPoses} onApplyPose={applyPose} onSaveMyPoses={saveMyPoses} />}
+          {selected && !selected.isLocked && mode === 'pose' && (
+            <PoseCard
+              {...props}
+              selected={selected}
+              isShowingMore={isShowingMore}
+              onToggleMore={toggleMore}
+              onOpenHandPresets={(side) => {
+                setPresetsView('hands');
+                setPresetsHandSide(side);
+                props.onChangeMode('library');
+              }}
+            />
+          )}
+          {selected && !selected.isLocked && mode === 'library' && (
+            <LibraryCard
+              {...props}
+              selected={selected}
+              myPoses={myPoses}
+              onApplyPose={applyPose}
+              onSaveMyPoses={saveMyPoses}
+              view={presetsView}
+              onChangeView={setPresetsView}
+              handSide={presetsHandSide}
+              onChangeHandSide={setPresetsHandSide}
+            />
+          )}
           {isTouchBody && selected && (
             <PhoneBodyCard
               {...props}
@@ -618,6 +699,7 @@ interface PoseCardProps extends PanelProps {
   selected: SceneCharacter;
   isShowingMore: boolean;
   onToggleMore: () => void;
+  onOpenHandPresets: (side: HandSide) => void;
 }
 
 function PoseCard(props: PoseCardProps) {
@@ -657,17 +739,8 @@ function PoseCard(props: PoseCardProps) {
               />
             );
           })}
-          {isHandPart && side && (
-            <>
-              <h3>Hand shape</h3>
-              <div className="tiles">
-                {Object.entries(HAND_SHAPES).map(([name, shape]) => (
-                  <Tile key={name} label={shape.label} request={handPicture(profile, name)} onClick={() => setPose(applyHandShape(pose, side, name))} />
-                ))}
-              </div>
-            </>
-          )}
           <div className="tools">
+            {isHandPart && side && <Tool icon="hand" label="Hands" title="Hand shapes for this hand, in Presets" onClick={() => props.onOpenHandPresets(side)} />}
             <Tool
               icon="reset"
               label="Reset"
@@ -708,13 +781,8 @@ function PoseCard(props: PoseCardProps) {
             <Tool icon="unsink" label="Pull out" title="Pull sunk-in parts out: bend arms and legs out of any body they sink into" onClick={props.onFixOverlaps} />
             <Tool icon="touch" label="Touch…" title="Put one body part on another, of this character or someone else" onClick={() => props.onStartTouch('hand_r')} />
             <Tool icon="lock" label="Lock" title="A locked character can't be clicked or moved until you unlock it in the list (key L)" onClick={() => props.onToggleLock({ kind: 'character', id: selected.id })} />
+            <Tool icon="hand" label="Hands" title="Hand shapes, in Presets" onClick={() => props.onOpenHandPresets('both')} />
             <Tool icon="trash" label="Remove" title="Remove this character (key Delete; undo brings it back)" isDanger onClick={() => props.onRemoveCharacter(selected.id)} />
-          </div>
-          <h3>Both hands</h3>
-          <div className="tiles">
-            {Object.entries(HAND_SHAPES).map(([name, shape]) => (
-              <Tile key={name} label={shape.label} request={handPicture(profile, name)} onClick={() => setPose(applyHandShape(pose, 'both', name))} />
-            ))}
           </div>
         </>
       )}
@@ -757,13 +825,16 @@ interface LibraryCardProps extends PanelProps {
   myPoses: PoseFile[];
   onApplyPose: (file: PoseFile) => void;
   onSaveMyPoses: (poses: PoseFile[]) => void;
+  view: 'poses' | 'hands';
+  onChangeView: (view: 'poses' | 'hands') => void;
+  handSide: HandSide;
+  onChangeHandSide: (side: HandSide) => void;
 }
 
-function LibraryCard({ selected, onUpdateCharacter, myPoses, onApplyPose, onSaveMyPoses }: LibraryCardProps) {
+function LibraryCard({ selected, onUpdateCharacter, myPoses, onApplyPose, onSaveMyPoses, view, onChangeView, handSide, onChangeHandSide }: LibraryCardProps) {
   const { profile, pose } = selected;
   const joints = pose.joints ?? {};
   const [poseName, setPoseName] = useState('');
-  const [handSide, setHandSide] = useState<HandSide>('both');
 
   // The heading is where the character faces in the scene, not part of the pose itself.
   const currentPoseFile = (name: string): PoseFile => {
@@ -783,57 +854,71 @@ function LibraryCard({ selected, onUpdateCharacter, myPoses, onApplyPose, onSave
 
   return (
     <>
-      <p className="hint">Tap a pose to put {profile.name} in it. It keeps its place and the way it faces.</p>
-      <div className="tiles">
-        {PRESET_POSES.map((file) => (
-          <Tile key={file.name} label={file.name} request={posePicture(profile, file.joints)} onClick={() => onApplyPose(file)} />
-        ))}
-      </div>
-
-      <h3>My poses</h3>
-      {myPoses.length === 0 && <p className="hint">None yet. Pose a character, name it below and save it.</p>}
-      <div className="tiles">
-        {myPoses.map((file) => (
-          <span key={file.name} className="tile-with-remove">
-            <Tile label={file.name} request={posePicture(profile, file.joints)} onClick={() => onApplyPose(file)} />
-            <button className="tile-remove danger" title={`Forget ${file.name}`} aria-label={`Forget ${file.name}`} onClick={() => onSaveMyPoses(myPoses.filter((entry) => entry.name !== file.name))}>
-              <Icon name="close" />
-            </button>
-          </span>
-        ))}
-      </div>
-      <label className="field">
-        Pose name
-        <input value={poseName} placeholder={`${profile.name} pose`} onChange={(event) => setPoseName(event.target.value)} />
-      </label>
-      <div className="row">
-        <button
-          onClick={() => {
-            const file = currentPoseFile(poseName.trim() || `${profile.name} pose`);
-            onSaveMyPoses([...myPoses.filter((entry) => entry.name !== file.name), file]);
-            setPoseName('');
-          }}
-        >
-          Save to My poses
+      <div className="chip-switch" role="tablist" aria-label="Which presets">
+        <button role="tab" aria-selected={view === 'poses'} className={view === 'poses' ? 'is-active' : ''} onClick={() => onChangeView('poses')}>
+          Poses
         </button>
-        <button onClick={downloadPose}>Download pose</button>
+        <button role="tab" aria-selected={view === 'hands'} className={view === 'hands' ? 'is-active' : ''} onClick={() => onChangeView('hands')}>
+          Hands
+        </button>
       </div>
 
-      <h3>Hands</h3>
-      <div className="row">
-        <select value={handSide} onChange={(event) => setHandSide(event.target.value as HandSide)} aria-label="Which hand">
-          {HAND_SIDES.map(({ side, label }) => (
-            <option key={side} value={side}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="tiles">
-        {Object.entries(HAND_SHAPES).map(([name, shape]) => (
-          <Tile key={name} label={shape.label} request={handPicture(profile, name)} onClick={() => onUpdateCharacter(selected.id, { pose: applyHandShape(pose, handSide, name) })} />
-        ))}
-      </div>
+      {view === 'poses' && (
+        <>
+          <p className="hint">Tap a pose to put {profile.name} in it. It keeps its place and the way it faces.</p>
+          <div className="tiles">
+            {PRESET_POSES.map((file) => (
+              <Tile key={file.name} label={file.name} request={posePicture(profile, file.joints)} onClick={() => onApplyPose(file)} />
+            ))}
+          </div>
+
+          <h3>My poses</h3>
+          {myPoses.length === 0 && <p className="hint">None yet. Pose a character, name it below and save it.</p>}
+          <div className="tiles">
+            {myPoses.map((file) => (
+              <span key={file.name} className="tile-with-remove">
+                <Tile label={file.name} request={posePicture(profile, file.joints)} onClick={() => onApplyPose(file)} />
+                <button className="tile-remove danger" title={`Forget ${file.name}`} aria-label={`Forget ${file.name}`} onClick={() => onSaveMyPoses(myPoses.filter((entry) => entry.name !== file.name))}>
+                  <Icon name="close" />
+                </button>
+              </span>
+            ))}
+          </div>
+          <div className="row save-pose-row">
+            <input value={poseName} placeholder={`${profile.name} pose`} aria-label="Pose name" onChange={(event) => setPoseName(event.target.value)} />
+            <button
+              onClick={() => {
+                const file = currentPoseFile(poseName.trim() || `${profile.name} pose`);
+                onSaveMyPoses([...myPoses.filter((entry) => entry.name !== file.name), file]);
+                setPoseName('');
+              }}
+            >
+              Save
+            </button>
+          </div>
+          <button className="link-button" onClick={downloadPose}>
+            Download this pose as a file
+          </button>
+        </>
+      )}
+
+      {view === 'hands' && (
+        <>
+          <div className="chip-switch is-small" role="radiogroup" aria-label="Which hand">
+            {HAND_SIDES.map(({ side, label }) => (
+              <button key={side} role="radio" aria-checked={handSide === side} className={handSide === side ? 'is-active' : ''} onClick={() => onChangeHandSide(side)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="hint">Tap a shape to curl the fingers of {handSide === 'both' ? 'both hands' : handSide === 'l' ? 'the left hand' : 'the right hand'}.</p>
+          <div className="tiles">
+            {Object.entries(HAND_SHAPES).map(([name, shape]) => (
+              <Tile key={name} label={shape.label} request={handPicture(profile, name)} onClick={() => onUpdateCharacter(selected.id, { pose: applyHandShape(pose, handSide, name) })} />
+            ))}
+          </div>
+        </>
+      )}
     </>
   );
 }

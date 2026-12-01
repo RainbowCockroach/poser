@@ -23,7 +23,7 @@ npm run poser -- help   # CLI for agents: render, touch, check, pose (see AGENTS
 - Layout: the ☰ menu resets, imports and exports. The objects list on the left (on phones a sheet opened from the
   layers button or the card's title) has the scene, the camera and every character, prop and light, each with
   show/hide, lock and remove; "Add" adds any of them. Actions are icon buttons with a short word under each. The card
-  on the right shows what the selected object can do (a character has Pose, Library and Body tabs).
+  on the right shows what the selected object can do (a character has Pose, Presets and Model tabs).
 - Posing: drag a body part to bend it; drag a hand or foot to move the whole limb; drag the hips to move
   the character ("Pin feet" keeps the feet planted). Undo with Ctrl/Cmd+Z.
 - Handles: a ring to twist the selected part and a ring on the floor to turn the character; pinned hands and

@@ -1,5 +1,5 @@
 /*
- * Shaping a character on a phone. The Body tab stays short (name, color, keep or share) and its "Shape the body"
+ * Shaping a character on a phone. The Model tab stays short (name, color, keep or share) and its "Shape the body"
  * button opens a full-screen shaping screen: only that character, flat colors, framed head to feet, one row of
  * measure chips that only react to taps, and one fixed row that changes the value (− / + in fine steps, hold to
  * repeat; the ruler in big steps for a sideways drag; tap the number to type). "Picture" turns the same screen into
