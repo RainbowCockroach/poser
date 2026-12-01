@@ -11,6 +11,7 @@
  * A finger or pencil held still on a part opens its menu instead (long press); a press let go without moving is a tap.
  * In hand editing a drag bends only the grabbed finger (or the wrist, from the palm), and never touches anything.
  * The pointer moves on a plane through the grabbed point that faces the camera (upright for the hips).
+ * Moving the whole character takes Shift and ⌘ or Ctrl like the move handle does (MoveHandle.tsx steadyMove).
  * Joint limits always apply, because the solve changes the anatomical angles (core/reach.ts).
  */
 
@@ -22,6 +23,7 @@ import { forwardKinematics, solvePose, type Pose } from '../core/pose';
 import { dragMotions, holdPins, reach, type Pin, type ReachMotion } from '../core/reach';
 import type { SceneCharacter } from './App';
 import { toSourcePointer } from './fisheyeView';
+import { steadyMove } from './MoveHandle';
 // #endregion
 
 // #region Config
@@ -94,6 +96,7 @@ export function useDragPosing({ onPose, onLongPress, onTouchTarget, onTouchDrop,
     const raycaster = new Raycaster();
     let pose = handMotions ? slightlyBent(startPose, handMotions) : startPose;
     let pointer: Vector2 | null = null;
+    let heldKeys = { shiftKey: false, metaKey: false, ctrlKey: false };
     let frame = 0;
     let isDragging = false;
     let touchTarget: TouchTarget | null = null;
@@ -130,8 +133,7 @@ export function useDragPosing({ onPose, onLongPress, onTouchTarget, onTouchDrop,
       if (!hit) return;
 
       if (isMove) {
-        const position = startPosition.clone().add(hit.sub(grab.worldPoint));
-        pose = { ...pose, position: position.toArray().map((value) => Math.round(value * 1000) / 1000) as Vec3 };
+        pose = { ...pose, position: steadyMove(startPosition, hit.sub(grab.worldPoint), heldKeys) };
       } else {
         pointerTarget = hit.clone();
         pose = reach(rig, pose, [{ bone: grab.bone, point: grab.localPoint, target: hit.toArray() }], handMotions ?? dragMotions(grab.bone), SOLVE_ITERATIONS_PER_FRAME);
@@ -160,6 +162,7 @@ export function useDragPosing({ onPose, onLongPress, onTouchTarget, onTouchDrop,
       isDragging = true;
       clearTimeout(longPressTimer);
       pointer = new Vector2(event.clientX, event.clientY);
+      heldKeys = { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey };
       if (!frame) frame = requestAnimationFrame(applyPointer);
     };
 

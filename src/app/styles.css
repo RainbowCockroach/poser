@@ -1662,3 +1662,30 @@ input.adjust-value {
   border-color: var(--border);
 }
 /* #endregion */
+
+.place-ruler {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.place-ruler .adjust-row {
+  padding: 0;
+}
+
+.place-ruler .adjust-step {
+  width: 40px;
+  height: 40px;
+  font-size: 20px;
+}
+
+.place-ruler .adjust-ruler {
+  height: 40px;
+}
+
+.place-ruler .adjust-value {
+  top: 2px;
+  min-height: 22px;
+  font-size: 14px;
+}

@@ -21,7 +21,7 @@ import { newProp, PROP_KINDS, propBoxes, MAX_PROP_SIZE, MIN_PROP_SIZE, type Prop
 import type { PropEntry } from './Props';
 import type { ReferencePicture } from './ReferenceImage';
 import { ColorPicker } from './ColorPicker';
-import { PhoneBodyCard } from './PhoneShaping';
+import { AdjustRow, PhoneBodyCard } from './PhoneShaping';
 import { handShapePicture } from './HandEditing';
 import { motionWords, partName } from './labels';
 import { Outliner, type ObjectRef } from './Outliner';
@@ -57,6 +57,9 @@ const MY_CHARACTERS_STORAGE_KEY = 'poser.myCharacters';
 const THUMBNAIL_BACKGROUND = '#eef0f5';
 const SHOW_MORE_STORAGE_KEY = 'poser.showMore';
 const MESSAGE_MILLISECONDS = 5000;
+// Only so nothing gets lost far off the stage; F still brings any selected object back into view.
+const MAX_PLACE_METERS = 100;
+const MIN_LIGHT_DISTANCE = 0.3;
 // Same order as the phone shaping screen. Torso and legs share the height below the chin, so they are one slider.
 const PROPORTION_SLIDERS: { key: keyof CharacterProfile['proportions'] | 'torsoLegRatio'; label: string; min: number; max: number; step: number }[] = [
   { key: 'headsTall', label: 'Heads tall', min: 2, max: 9, step: 0.1 },
@@ -875,9 +878,9 @@ function PoseCard(props: PoseCardProps) {
           {!selectedControl && (
             <>
             <h3>Place</h3>
-            <Slider label="left / right" unit=" m" min={-5} max={5} step={0.01} value={position[0]} onChange={(x) => setPose({ position: [x, position[1], position[2]] })} />
-            <Slider label="back / front" unit=" m" min={-5} max={5} step={0.01} value={position[2]} onChange={(z) => setPose({ position: [position[0], position[1], z] })} />
-            <Slider label="up / down" unit=" m" min={-1.5} max={2} step={0.01} value={position[1]} onChange={(y) => setPose({ position: [position[0], y, position[2]] })} />
+            <PlaceRuler label="Left / right" value={position[0]} onChange={(x) => setPose({ position: [x, position[1], position[2]] })} />
+            <PlaceRuler label="Back / front" value={position[2]} onChange={(z) => setPose({ position: [position[0], position[1], z] })} />
+            <PlaceRuler label="Up / down" value={position[1]} onChange={(y) => setPose({ position: [position[0], y, position[2]] })} />
             <Slider label="turn around" unit="°" min={-180} max={180} step={1} value={joints.pelvis?.turn ?? 0} onChange={(degrees) => setMotion('pelvis', 'turn', degrees)} />
             </>
           )}
@@ -1116,9 +1119,10 @@ function PropCard({ prop, onChangeProps, onToggleLock, onRemoveObject }: PanelPr
 
   return (
     <>
-      <p className="hint">Drag it on the stage to move it. Pick a sitting pose for a character on a seat and it lands on it.</p>
-      <Slider label="left / right" unit=" m" min={-5} max={5} step={0.01} value={prop.position[0]} onChange={(x) => updateProp({ position: [x, prop.position[1], prop.position[2]] })} />
-      <Slider label="back / front" unit=" m" min={-5} max={5} step={0.01} value={prop.position[2]} onChange={(z) => updateProp({ position: [prop.position[0], prop.position[1], z] })} />
+      <p className="hint">Drag it on the stage to move it, the arrow to lift it, the ring to turn it. Pick a sitting pose for a character on a seat and it lands on it.</p>
+      <PlaceRuler label="Left / right" value={prop.position[0]} onChange={(x) => updateProp({ position: [x, prop.position[1], prop.position[2]] })} />
+      <PlaceRuler label="Back / front" value={prop.position[2]} onChange={(z) => updateProp({ position: [prop.position[0], prop.position[1], z] })} />
+      <PlaceRuler label="Up / down" value={prop.position[1]} onChange={(y) => updateProp({ position: [prop.position[0], y, prop.position[2]] })} />
       <Slider label="turn" unit="°" min={-180} max={180} step={1} value={prop.turn} onChange={(turn) => updateProp({ turn })} />
       {sizeLabels.map((label, axis) => (
         <Slider
@@ -1230,7 +1234,7 @@ function LightCard({ light, onChangeLights, onToggleLock, onRemoveObject, onShow
     <>
       {light.kind !== 'ambient' && (
         <>
-          <p className="hint">Drag its ball on the stage to move it; it keeps shining at the same spot.</p>
+          <p className="hint">Drag its ball on the stage to move it, the arrow to lift it; it keeps shining at the same spot.</p>
           <button onClick={() => onShowLight(light.id)}>Show on stage</button>
         </>
       )}
@@ -1243,7 +1247,7 @@ function LightCard({ light, onChangeLights, onToggleLock, onRemoveObject, onShow
         <>
           <Slider label="Around" unit="°" min={-180} max={180} step={1} value={placement.aroundDegrees} onChange={(aroundDegrees) => place({ aroundDegrees })} />
           <Slider label="Height" unit="°" min={-30} max={89} step={1} value={placement.heightDegrees} onChange={(heightDegrees) => place({ heightDegrees })} />
-          <Slider label="Distance" unit=" m" min={0.3} max={10} step={0.05} value={placement.distance} onChange={(distance) => place({ distance })} />
+          <PlaceRuler label="Distance" min={MIN_LIGHT_DISTANCE} value={placement.distance} onChange={(distance) => place({ distance })} />
           <Slider
             label="Aim height"
             unit=" m"
@@ -1393,6 +1397,19 @@ interface SliderProps {
   step: number;
   value: number;
   onChange: (value: number) => void;
+}
+
+// A place on the stage has no ends: − / + in centimeters, the ruler in 5 cm steps, or tap the number to type one.
+function PlaceRuler({ label, min = -MAX_PLACE_METERS, value, onChange }: { label: string; min?: number; value: number; onChange: (value: number) => void }) {
+  return (
+    <div className="place-ruler">
+      <span>{label}</span>
+      <AdjustRow
+        adjustable={{ key: label, label, chipLabel: label, min, max: MAX_PLACE_METERS, fineStep: 0.01, bigStep: 0.05, value, text: `${value.toFixed(2)} m`, onChange }}
+        endButton={null}
+      />
+    </div>
+  );
 }
 
 function Slider({ label, ends, isShowingValue = true, unit = '', min, max, step, value, onChange }: SliderProps) {

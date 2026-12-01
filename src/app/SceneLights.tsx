@@ -1,6 +1,7 @@
 /*
  * Draws the scene lights, plus a small marker for each one (hidden in PNG exports). Clicking a marker selects the
- * light; dragging it slides the light at its height and it keeps shining at the same spot. Locked lights ignore it.
+ * light; dragging it slides the light at its height and it keeps shining at the same spot. The selected light gets
+ * the up-down arrow of the move handle (MoveHandle.tsx) to lift it. Locked lights ignore both.
  * Light data and presets live in core/lights.ts. Intensity there is "brightness at the target", so
  * point and spot lights are drawn at intensity × distance² with real falloff (decay 2).
  */
@@ -13,6 +14,7 @@ import { Object3D, Plane, Raycaster, Vector2, Vector3 } from 'three';
 import { SHADOW_TYPE, type LightEntry } from './App';
 import type { Vec3 } from '../core/rig';
 import { toSourcePointer } from './fisheyeView';
+import { MoveHandle, steadyMove } from './MoveHandle';
 // #endregion
 
 // #region Config
@@ -20,6 +22,8 @@ const MARKER_RADIUS = 0.05;
 // The marker is small; a press this far around it still grabs it.
 const MARKER_GRAB_RADIUS = 0.12;
 const DRAG_START_PIXELS = 5;
+// How far to the side of the marker its lift arrow stands.
+const LIFT_ARROW_OFFSET = 0.25;
 const SUN_SHADOW_HALF_SIZE = 5;
 // Small offsets that stop the mannequin from shadowing its own surface in stripes.
 const SHADOW_BIAS = -0.0004;
@@ -63,8 +67,7 @@ export function SceneLights({ lights, selectedLightId, isShowingMarkers, onSelec
       isDragging = true;
       const hit = pointerAt(moveEvent.clientX, moveEvent.clientY);
       if (!hit) return;
-      const position = start.clone().add(hit.sub(grabbed).setY(0));
-      onMove(light.id, position.toArray().map((value) => Math.round(value * 1000) / 1000) as Vec3, gestureKey);
+      onMove(light.id, steadyMove(start, hit.sub(grabbed).setY(0), moveEvent), gestureKey);
     };
     const handleEnd = (endEvent: PointerEvent) => {
       if (endEvent.pointerId !== pointerId) return;
@@ -85,6 +88,9 @@ export function SceneLights({ lights, selectedLightId, isShowingMarkers, onSelec
         <group key={`${light.id}-${light.kind}`}>
           <Light light={light} />
           {isShowingMarkers && light.kind !== 'ambient' && <LightMarker light={light} isSelected={light.id === selectedLightId} onPointerDown={(event) => startDrag(light, event)} />}
+          {isShowingMarkers && light.kind !== 'ambient' && light.id === selectedLightId && !light.isLocked && (
+            <MoveHandle position={light.position} base={light.position} radius={LIFT_ARROW_OFFSET} isShowingDisk={false} arrowRise={0} onMove={(position, gestureKey) => onMove(light.id, position, gestureKey)} />
+          )}
         </group>
       ))}
     </>

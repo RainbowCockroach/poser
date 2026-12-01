@@ -1,6 +1,7 @@
 /*
- * Rings on the selected character: one around the selected part twists it (upper arm, forearm, thigh, spine, head),
- * one on the floor turns the whole character. Dragging along a ring turns the part about the ring's axis, like a dial.
+ * Handles on the selected character: a ring around the selected part twists it (upper arm, forearm, thigh, spine,
+ * head); dragging along it turns the part about the ring's axis, like a dial. The move handle on the floor
+ * (MoveHandle.tsx) slides, lifts and turns the whole character.
  * The body itself is grabbed directly (Mannequin.tsx); the part under the pointer and the selected part glow orange.
  */
 
@@ -12,6 +13,7 @@ import { buildRig, type Vec3 } from '../core/rig';
 import { CONTROLS, forwardKinematics, solvePose, type Pose } from '../core/pose';
 import type { SceneCharacter } from './App';
 import { toScreenPoint } from './fisheyeView';
+import { MoveHandle } from './MoveHandle';
 // #endregion
 
 // #region Config
@@ -35,11 +37,12 @@ interface HandlesProps {
   selectedControl: string | null;
   isPencilOnly: boolean;
   onTwist: (control: string, motion: string, degrees: number, startPose: Pose, gestureKey: string) => void;
+  onMove: (position: Vec3, gestureKey: string) => void;
 }
 // #endregion
 
 // #region Main flow
-export function Handles({ character, selectedControl, isPencilOnly, onTwist }: HandlesProps) {
+export function Handles({ character, selectedControl, isPencilOnly, onTwist, onMove }: HandlesProps) {
   const camera = useThree((state) => state.camera);
   const canvas = useThree((state) => state.gl.domElement);
   const controls = useThree((state) => state.controls) as { enabled: boolean } | null;
@@ -78,9 +81,7 @@ export function Handles({ character, selectedControl, isPencilOnly, onTwist }: H
       previousAngle = angle;
       turnedRadians += step;
       let degrees = Math.round(startDegrees + (direction * turnedRadians * 180) / Math.PI);
-      // A heading goes all the way round; every other twist stops at the body's limit.
-      if (control === 'pelvis') degrees = ((((degrees + 180) % 360) + 360) % 360) - 180;
-      else degrees = Math.min(limits.max, Math.max(limits.min, degrees));
+      degrees = Math.min(limits.max, Math.max(limits.min, degrees));
       onTwist(control, motion, degrees, startPose, gestureKey);
     };
     const handleEnd = (endEvent: PointerEvent) => {
@@ -113,7 +114,7 @@ export function Handles({ character, selectedControl, isPencilOnly, onTwist }: H
   }
 
   const lowest = Math.max(0.004, Math.min(...Object.values(world).map((entry) => entry.position.y)));
-  const [x, , z] = character.pose.position ?? [0, 0, 0];
+  const position = character.pose.position ?? [0, 0, 0];
   const floorRadius = 0.25 * heightMeters + 0.15;
 
   return (
@@ -124,9 +125,17 @@ export function Handles({ character, selectedControl, isPencilOnly, onTwist }: H
         </group>
       )}
 
-      <group position={[x, lowest, z]}>
-        <Ring radius={floorRadius} onPointerDown={(event) => startTwist(event, 'pelvis', 'turn', new Vector3(x, lowest, z), new Vector3(0, 1, 0))} />
-      </group>
+      <MoveHandle
+        position={position}
+        base={[position[0], lowest, position[2]]}
+        radius={floorRadius}
+        isShowingDisk
+        arrowRise={heightMeters * 0.5}
+        isPencilOnly={isPencilOnly}
+        heading={character.pose.joints?.pelvis?.turn ?? 0}
+        onMove={onMove}
+        onTurn={(degrees, gestureKey) => onTwist('pelvis', 'turn', degrees, character.pose, gestureKey)}
+      />
     </>
   );
 }

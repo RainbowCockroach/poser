@@ -1,7 +1,8 @@
 /*
  * Props on the stage: each prop is drawn from the same boxes the core uses (core/props.ts), casts and
  * takes shadows, and can be picked and dragged over the floor with a mouse or one finger.
- * A press that doesn't move is a tap: it only selects the prop.
+ * A press that doesn't move is a tap: it only selects the prop. The selected one gets the move handle
+ * (MoveHandle.tsx) to lift and turn it too.
  */
 
 // #region Setup
@@ -11,6 +12,7 @@ import type { ThreeEvent } from '@react-three/fiber';
 import { propBoxes, type SceneProp } from '../core/props';
 import type { Vec3 } from '../core/rig';
 import { toSourcePointer } from './fisheyeView';
+import { MoveHandle, steadyMove } from './MoveHandle';
 // #endregion
 
 // #region Types and config
@@ -27,14 +29,16 @@ interface PropMeshesProps {
   isExporting: boolean;
   onSelect: (id: string) => void;
   onMove: (id: string, position: Vec3, gestureKey: string) => void;
+  onTurn: (id: string, turn: number, gestureKey: string) => void;
 }
 
 const DRAG_START_PIXELS = 5;
 const SELECTED_GLOW = '#3d4fd6';
+const HANDLE_MARGIN_METERS = 0.12;
 // #endregion
 
 // #region Main flow
-export function PropMeshes({ props, selectedPropId, isExporting, onSelect, onMove }: PropMeshesProps) {
+export function PropMeshes({ props, selectedPropId, isExporting, onSelect, onMove, onTurn }: PropMeshesProps) {
   const camera = useThree((state) => state.camera);
   const canvas = useThree((state) => state.gl.domElement);
   const controls = useThree((state) => state.controls) as { enabled: boolean } | null;
@@ -65,8 +69,7 @@ export function PropMeshes({ props, selectedPropId, isExporting, onSelect, onMov
       raycaster.setFromCamera(toSourcePointer(normalized), camera);
       const hit = raycaster.ray.intersectPlane(plane, new Vector3());
       if (!hit) return;
-      const position = startPosition.clone().add(hit.sub(grabbed).setY(0));
-      onMove(prop.id, position.toArray().map((value) => Math.round(value * 1000) / 1000) as Vec3, gestureKey);
+      onMove(prop.id, steadyMove(startPosition, hit.sub(grabbed).setY(0), moveEvent), gestureKey);
     };
     const handleEnd = (endEvent: PointerEvent) => {
       if (endEvent.pointerId !== pointerId) return;
@@ -88,13 +91,27 @@ export function PropMeshes({ props, selectedPropId, isExporting, onSelect, onMov
       {props.filter((prop) => !prop.isHidden).map((prop) => {
         const isSelected = prop.id === selectedPropId && !isExporting;
         return (
-          <group key={prop.id} onPointerDown={(event) => startDrag(prop, event)}>
-            {propBoxes(prop).map((box, index) => (
-              <mesh key={index} position={box.center} rotation={[0, (box.turnDegrees * Math.PI) / 180, 0]} castShadow receiveShadow>
-                <boxGeometry args={[box.halfSize[0] * 2, box.halfSize[1] * 2, box.halfSize[2] * 2]} />
-                <meshStandardMaterial color={prop.color} roughness={0.85} emissive={isSelected ? SELECTED_GLOW : '#000000'} emissiveIntensity={isSelected ? 0.12 : 0} />
-              </mesh>
-            ))}
+          <group key={prop.id}>
+            <group onPointerDown={(event) => startDrag(prop, event)}>
+              {propBoxes(prop).map((box, index) => (
+                <mesh key={index} position={box.center} rotation={[0, (box.turnDegrees * Math.PI) / 180, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[box.halfSize[0] * 2, box.halfSize[1] * 2, box.halfSize[2] * 2]} />
+                  <meshStandardMaterial color={prop.color} roughness={0.85} emissive={isSelected ? SELECTED_GLOW : '#000000'} emissiveIntensity={isSelected ? 0.12 : 0} />
+                </mesh>
+              ))}
+            </group>
+            {isSelected && !prop.isLocked && (
+              <MoveHandle
+                position={prop.position}
+                base={prop.position}
+                radius={Math.hypot(prop.size[0], prop.size[2]) / 2 + HANDLE_MARGIN_METERS}
+                isShowingDisk
+                arrowRise={prop.size[1] / 2}
+                heading={prop.turn}
+                onMove={(position, gestureKey) => onMove(prop.id, position, gestureKey)}
+                onTurn={(turn, gestureKey) => onTurn(prop.id, turn, gestureKey)}
+              />
+            )}
           </group>
         );
       })}

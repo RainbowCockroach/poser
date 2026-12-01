@@ -96,6 +96,17 @@ const RULER_HEIGHT_METERS = 2.5;
 const UNDO_STEPS = 100;
 // Changes with the same key closer together than this are one undo step (one slider drag).
 const SAME_GESTURE_MILLISECONDS = 800;
+// Arrow keys move the selected object across and ahead as the camera sees it, Page Up / Down lift it.
+const NUDGE_KEYS: Record<string, { across: number; ahead: number; up: number }> = {
+  ArrowLeft: { across: -1, ahead: 0, up: 0 },
+  ArrowRight: { across: 1, ahead: 0, up: 0 },
+  ArrowUp: { across: 0, ahead: 1, up: 0 },
+  ArrowDown: { across: 0, ahead: -1, up: 0 },
+  PageUp: { across: 0, ahead: 0, up: 1 },
+  PageDown: { across: 0, ahead: 0, up: -1 },
+};
+const NUDGE_METERS = 0.01;
+const NUDGE_SHIFT_METERS = 0.1;
 // Big renders can fail on phones; the long side of a PNG stays under this.
 const MAX_EXPORT_PIXELS = 4096;
 const DOUBLE_CLICK_MILLISECONDS = 350;
@@ -632,6 +643,28 @@ export function App() {
       const object = focusedObject();
       return event.shiftKey || !object ? frameAll() : focusObject(object);
     }
+    const nudge = NUDGE_KEYS[event.key];
+    if (nudge && !(target instanceof HTMLInputElement)) {
+      const object = focusedObject();
+      if (!object) return;
+      event.preventDefault();
+      // Snapped to the nearest floor direction, so a nudge changes one number by a round step.
+      const view = cameraView.current;
+      const lookX = view ? view.target[0] - view.position[0] : 0;
+      const lookZ = view ? view.target[2] - view.position[2] : -1;
+      const ahead = Math.abs(lookX) > Math.abs(lookZ) ? [Math.sign(lookX), 0] : [0, Math.sign(lookZ) || -1];
+      const step = event.shiftKey ? NUDGE_SHIFT_METERS : NUDGE_METERS;
+      const nudged = ([x, y, z]: Vec3): Vec3 => [
+        Math.round((x + step * (nudge.ahead * ahead[0] - nudge.across * ahead[1])) * 1000) / 1000,
+        Math.round((y + step * nudge.up) * 1000) / 1000,
+        Math.round((z + step * (nudge.ahead * ahead[1] + nudge.across * ahead[0])) * 1000) / 1000,
+      ];
+      const gestureKey = `nudge:${object.kind}:${object.id}`;
+      if (object.kind === 'character') changeCharacters((list) => list.map((entry) => (entry.id === object.id && !entry.isLocked ? { ...entry, pose: { ...entry.pose, position: nudged(entry.pose.position ?? [0, 0, 0]) } } : entry)), gestureKey);
+      if (object.kind === 'prop') changeScene((state) => ({ ...state, sceneProps: state.sceneProps.map((prop) => (prop.id === object.id && !prop.isLocked ? { ...prop, position: nudged(prop.position) } : prop)) }), gestureKey);
+      if (object.kind === 'light') changeScene((state) => ({ ...state, lights: state.lights.map((light) => (light.id === object.id && !light.isLocked ? { ...light, position: nudged(light.position) } : light)) }), gestureKey);
+      return;
+    }
     if (key === 'delete' || key === 'backspace' || key === 'l') {
       const object = focusedObject();
       if (!object) return;
@@ -723,6 +756,8 @@ export function App() {
           // With the fisheye on, a press is bent back to the spot the wide camera saw there, so it hits what is drawn under it.
           events={(store) => ({
             ...pointerEvents(store),
+            // The move handle's arrow and ring (MoveHandle.tsx) take a press before a body that stands in front of them.
+            filter: (hits) => [...hits.filter((hit) => hit.object.userData.isHandle), ...hits.filter((hit) => !hit.object.userData.isHandle)],
             compute: (event, state) => {
               state.pointer.set((event.offsetX / state.size.width) * 2 - 1, -(event.offsetY / state.size.height) * 2 + 1);
               state.raycaster.setFromCamera(toSourcePointer(state.pointer), state.camera);
@@ -763,6 +798,7 @@ export function App() {
             onSelectLight={(id) => selectObject({ kind: 'light', id })}
             onMoveLight={(id, position, gestureKey) => changeScene((state) => ({ ...state, lights: state.lights.map((light) => (light.id === id ? { ...light, position } : light)) }), gestureKey)}
             onMoveProp={(id, position, gestureKey) => changeScene((state) => ({ ...state, sceneProps: state.sceneProps.map((prop) => (prop.id === id ? { ...prop, position } : prop)) }), gestureKey)}
+            onTurnProp={(id, turn, gestureKey) => changeScene((state) => ({ ...state, sceneProps: state.sceneProps.map((prop) => (prop.id === id ? { ...prop, turn } : prop)) }), gestureKey)}
             highlightedBones={isCleanView ? [] : highlightedBones}
             isCleanView={isCleanView}
             isCardFolded={isCardFolded}
@@ -1059,6 +1095,7 @@ interface StageProps {
   onSelectLight: (id: string) => void;
   onMoveLight: (id: string, position: Vec3, gestureKey: string) => void;
   onMoveProp: (id: string, position: Vec3, gestureKey: string) => void;
+  onTurnProp: (id: string, turn: number, gestureKey: string) => void;
   highlightedBones: string[];
   isCleanView: boolean;
   isCardFolded: boolean;
@@ -1346,7 +1383,7 @@ function Stage(props: StageProps) {
         <planeGeometry args={[40, 40]} />
         <shadowMaterial opacity={0.18} />
       </mesh>
-      <PropMeshes props={props.sceneProps} selectedPropId={props.selectedPropId} isExporting={isExporting} onSelect={props.onSelectProp} onMove={props.onMoveProp} />
+      <PropMeshes props={props.sceneProps} selectedPropId={props.selectedPropId} isExporting={isExporting} onSelect={props.onSelectProp} onMove={props.onMoveProp} onTurn={props.onTurnProp} />
       <Grid visible={isShowingGuides && !props.isShaping && !props.handFocus} infiniteGrid cellSize={0.1} sectionSize={1} cellColor="#c9ccd6" sectionColor="#9aa0b3" fadeDistance={25} position={[0, 0.001, 0]} />
 
       <group visible={isShowingGuides && !props.handFocus} position={[leftmost - 0.7, 0, -0.3]}>
@@ -1407,6 +1444,7 @@ function Stage(props: StageProps) {
               selectedControl={props.selectedControl}
               isPencilOnly={props.isPencilOnly}
               onTwist={(control, motion, degrees, startPose, gestureKey) => props.onTwist(character.id, control, motion, degrees, startPose, gestureKey)}
+              onMove={(position, gestureKey) => props.onPose(character.id, { ...character.pose, position }, gestureKey)}
             />
           )}
           {character.reference && props.isShowingReference && (
