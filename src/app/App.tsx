@@ -658,6 +658,7 @@ export function App() {
             sceneProps={shapingCharacter ? [] : sceneProps}
             lights={shapingCharacter ? [] : lights}
             isShaping={!!shapingCharacter}
+            isShowingReference={!!shapingCharacter || (!isPhoneLayout && mode === 'body')}
             background={background}
             selected={selected}
             selectedLightId={mode === 'light' ? selectedLightId : null}
@@ -972,6 +973,8 @@ interface StageProps {
   onUpdateReference: (id: string, reference: ReferencePicture | undefined) => void;
   // Only the shaping character, flat colors, no grid or name label.
   isShaping: boolean;
+  // Reference pictures are for shaping the body (the phone shaping screen, the computer Body tab); posing never shows them.
+  isShowingReference: boolean;
   // Set while shaping: a tap on a body part picks what to change instead of posing it.
   onTapPart: ((characterId: string, bone: string, clientX: number, clientY: number) => void) | null;
 }
@@ -1246,7 +1249,7 @@ function Stage(props: StageProps) {
               pin.startsWith('hand') ? [`wrist_${pin.slice(-1)}`, ...['thumb', 'index', 'middle', 'ring', 'pinky'].flatMap((finger) => [1, 2, 3].map((joint) => `${finger}_${joint}_${pin.slice(-1)}`))] : [`ankle_${pin.slice(-1)}`, `toes_${pin.slice(-1)}`],
             )}
             isPencilOnly={props.isPencilOnly}
-            isLocked={character.isLocked === true || character.isHidden === true || (character.id === selected?.id && character.reference?.isAdjusting === true)}
+            isLocked={character.isLocked === true || character.isHidden === true || (props.isShowingReference && character.id === selected?.id && character.reference?.isAdjusting === true)}
             onTapPart={props.onTapPart && ((bone, clientX, clientY) => props.onTapPart!(character.id, bone, clientX, clientY))}
             isFlat={props.isShaping}
             isPicking={props.isPicking}
@@ -1272,7 +1275,7 @@ function Stage(props: StageProps) {
               onTwist={(control, motion, degrees, startPose, gestureKey) => props.onTwist(character.id, control, motion, degrees, startPose, gestureKey)}
             />
           )}
-          {character.reference && (
+          {character.reference && props.isShowingReference && (
             <ReferenceImage
               character={character}
               isVisible={!isExporting}
