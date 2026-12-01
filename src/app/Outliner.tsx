@@ -1,19 +1,20 @@
 /*
  * The objects list, like the layers panel of a drawing app: the scene and the camera, then every character, prop and
- * light, each with an eye (hide), a lock and a bin (remove; undo brings it back). Picking a row selects that object
- * and the card shows what it can do. "Add" adds any kind of object, and the characters saved in My characters (the
+ * light, each with an eye (hide), a lock and a bin (remove; undo brings it back). Holding or double-clicking a character's
+ * or prop's eye shows only that one (lights stay on); doing it again brings the others back. Picking a row selects that
+ * object and the card shows what it can do. "Add" adds any kind of object, and the characters saved in My characters (the
  * cross forgets one); double-clicking a row frames it on the stage.
  * A column on the left on wide screens; on phones a sheet over the stage that opens from the top bar or the card's
  * title and closes once a row is picked.
  */
 
 // #region Setup
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { PROP_KINDS, type PropKind } from '../core/props';
 import type { LightKind } from '../core/lights';
 import { DEFAULT_PROFILE, type CharacterProfile } from '../core/rig';
-import type { LightEntry, SceneCharacter } from './App';
+import { randomObjectColor, type LightEntry, type SceneCharacter } from './App';
 import type { PropEntry } from './Props';
 // #endregion
 
@@ -25,6 +26,7 @@ export interface ObjectRef {
   id: string;
 }
 
+const HOLD_MILLISECONDS = 500;
 const LIGHT_LABELS: Record<LightKind, string> = { sun: 'Sun', spot: 'Spot', point: 'Lamp', ambient: 'Ambient' };
 // #endregion
 
@@ -37,6 +39,7 @@ interface OutlinerProps {
   onSelect: (object: ObjectRef) => void;
   onToggleLock: (object: ObjectRef) => void;
   onToggleHidden: (object: ObjectRef) => void;
+  onToggleSolo: (object: ObjectRef) => void;
   onRemove: (object: ObjectRef) => void;
   onFocus: (object: ObjectRef) => void;
   isOpen: boolean;
@@ -48,8 +51,11 @@ interface OutlinerProps {
   onAddLight: (kind: LightKind) => void;
 }
 
-export function Outliner({ characters, sceneProps, lights, selected, onSelect, onToggleLock, onToggleHidden, onRemove, onFocus, isOpen, onClose, myCharacters, onAddCharacter, onForgetCharacter, onAddProp, onAddLight }: OutlinerProps) {
+export function Outliner({ characters, sceneProps, lights, selected, onSelect, onToggleLock, onToggleHidden, onToggleSolo, onRemove, onFocus, isOpen, onClose, myCharacters, onAddCharacter, onForgetCharacter, onAddProp, onAddLight }: OutlinerProps) {
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const holdTimer = useRef(0);
+  // A hold ends with a click when the finger lifts; that click must not hide the object again.
+  const wasHeld = useRef(false);
   const isSelected = (object: ObjectRef) => object.kind === selected.kind && (object.id === selected.id || object.kind === 'scene' || object.kind === 'camera');
 
   // Two props of the same kind read "Chair", "Chair 2".
@@ -78,10 +84,26 @@ export function Outliner({ characters, sceneProps, lights, selected, onSelect, o
         <>
           <button
             className="outliner-tool outliner-eye"
-            onClick={() => onToggleHidden(object)}
+            onClick={() => {
+              if (wasHeld.current) wasHeld.current = false;
+              else onToggleHidden(object);
+            }}
+            onDoubleClick={() => onToggleSolo(object)}
+            onPointerDown={() => {
+              wasHeld.current = false;
+              window.clearTimeout(holdTimer.current);
+              holdTimer.current = window.setTimeout(() => {
+                wasHeld.current = true;
+                onToggleSolo(object);
+              }, HOLD_MILLISECONDS);
+            }}
+            onPointerUp={() => window.clearTimeout(holdTimer.current)}
+            onPointerLeave={() => window.clearTimeout(holdTimer.current)}
+            onPointerCancel={() => window.clearTimeout(holdTimer.current)}
+            onContextMenu={(event) => event.preventDefault()}
             aria-pressed={isHidden}
             aria-label={isHidden ? `Show ${label}` : `Hide ${label}`}
-            title={isHidden ? `${label} is hidden. Click to show it.` : `Hide ${label}`}
+            title={isHidden ? `${label} is hidden. Click to show it.` : object.kind === 'light' ? `Hide ${label}` : `Hide ${label}. Double-click or hold: show only ${label}, again to show everything.`}
           >
             <Icon name={isHidden ? 'eye-off' : 'eye'} />
           </button>
@@ -116,7 +138,7 @@ export function Outliner({ characters, sceneProps, lights, selected, onSelect, o
               <>
                 <div className="menu-backdrop" onClick={() => setIsAddOpen(false)} />
                 <div className="menu-list add-menu" onClick={() => setIsAddOpen(false)}>
-                  <button onClick={() => onAddCharacter(DEFAULT_PROFILE)}>Mannequin</button>
+                  <button onClick={() => onAddCharacter({ ...DEFAULT_PROFILE, color: randomObjectColor() })}>Mannequin</button>
                   {myCharacters.map((profile) => (
                     <span key={profile.name} className="add-saved">
                       <button onClick={() => onAddCharacter(profile)}>

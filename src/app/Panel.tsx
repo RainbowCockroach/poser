@@ -9,7 +9,7 @@
  */
 
 // #region Setup
-import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { CONTROLS, copyLimbToOtherSide, mirrorPose, type Pose, type PoseFile } from '../core/pose';
 import { dropToFloor, type Pin } from '../core/reach';
 import { MAX_SHARE_LINK_LENGTH, packForLink, readShareHash, shareLink, unpackFromLink, type SharedKind } from '../core/share';
@@ -26,7 +26,7 @@ import { Outliner, type ObjectRef } from './Outliner';
 import { Icon, type IconName } from './Icon';
 import { THUMBNAIL_PIXELS, Tile, type ThumbnailRequest } from './Thumbnail';
 import { LENS_PRESETS, MAX_FISHEYE_DEGREES, MAX_LENS_MM, MIN_FISHEYE_DEGREES, MIN_LENS_MM, type CameraView } from '../core/camera';
-import { partForControl, defaultScene, fileFromScene, newLightId, newPropId, sceneFromFile, type ExportRequest, type LightEntry, type SceneCharacter, type SceneFile, type SceneState } from './App';
+import { partForControl, randomObjectColor, defaultScene, fileFromScene, newLightId, newPropId, sceneFromFile, type ExportRequest, type LightEntry, type SceneCharacter, type SceneFile, type SceneState } from './App';
 // #endregion
 
 // #region Config
@@ -71,6 +71,14 @@ const PROPORTION_SLIDERS: { key: keyof CharacterProfile['proportions'] | 'torsoL
 // Must match STANDARD_TORSO_HEADS and STANDARD_LEG_HEADS in core/rig.ts.
 const TORSO_WEIGHT = 2.25;
 const LEG_WEIGHT = 3.9;
+
+// "Select" lists every part, for hands and other parts hidden behind other bodies in a crowded scene.
+const MIDLINE_PARTS = ['pelvis', 'lumbar', 'thoracic', 'neck'];
+const SIDED_PART_GROUPS: { title: string; parts: string[] }[] = [
+  { title: 'Arms', parts: ['shoulder_girdle', 'shoulder', 'elbow', 'wrist'] },
+  { title: 'Fingers', parts: ['thumb', 'index', 'middle', 'ring', 'pinky'] },
+  { title: 'Legs', parts: ['hip', 'knee', 'ankle', 'toes'] },
+];
 
 const SHEET_MAX_SHARE = 0.88;
 const SHEET_MIN_PIXELS = 140;
@@ -162,6 +170,7 @@ interface PanelProps {
   fisheyeDegrees: number;
   onChangeFisheyeDegrees: (degrees: number) => void;
   onToggleHidden: (object: ObjectRef) => void;
+  onToggleSolo: (object: ObjectRef) => void;
   onFocusObject: (object: ObjectRef) => void;
 }
 
@@ -442,11 +451,14 @@ export function Panel(props: PanelProps) {
         ? selectedLight ? `${LIGHT_KINDS.find((entry) => entry.kind === selectedLight.kind)!.label} light` : 'Light'
         : mode === 'camera' ? 'Camera' : 'Scene';
 
+  // The card's top edge takes the selected character's or prop's color, to tell at a glance whose card this is.
+  const cardColor = isCharacterMode ? selected?.profile.color : mode === 'prop' ? selectedProp?.color : undefined;
+
   // Seats and steps go right under the selected character (a sitting pose then lands on them), a wall behind it, a table in front.
   const addProp = (kind: PropKind) => {
     const [x, , z] = selected?.pose.position ?? [0, 0, 0];
     const offset = kind === 'wall' ? -0.5 : kind === 'table' ? 0.6 : 0;
-    const added = { ...newProp(kind, [x, 0, z + offset]), id: newPropId() };
+    const added = { ...newProp(kind, [x, 0, z + offset]), color: randomObjectColor(), id: newPropId() };
     props.onChangeProps((list) => [...list, added], 'props:add');
     props.onSelectObject({ kind: 'prop', id: added.id });
   };
@@ -474,8 +486,8 @@ export function Panel(props: PanelProps) {
                 setIsExportChoicesOpen(false);
               }}
               aria-expanded={isMenuOpen}
-              aria-label="File menu"
-              title="Reset, import, export"
+              aria-label="Menu"
+              title="Reset, import, export, shortcuts"
             >
               <Icon name="menu" />
             </button>
@@ -515,12 +527,19 @@ export function Panel(props: PanelProps) {
                       </button>
                     </>
                   )}
+                  <hr />
+                  <button onClick={props.onOpenHelp} title="Mouse, touch and keyboard shortcuts (?)">
+                    Shortcuts
+                  </button>
                 </div>
               </>
             )}
           </div>
-          <button className="icon-button layers-button" onClick={() => setIsLayersOpen(true)} aria-label="Objects list" title="Characters, props and lights">
-            <Icon name="layers" />
+          <button className="icon-button" onClick={() => props.onTravel('undo')} disabled={!props.canUndo} title="Undo (Ctrl/Cmd Z)" aria-label="Undo">
+            <Icon name="undo" />
+          </button>
+          <button className="icon-button" onClick={() => props.onTravel('redo')} disabled={!props.canRedo} title="Redo (Ctrl/Cmd Shift Z)" aria-label="Redo">
+            <Icon name="redo" />
           </button>
         </div>
         <div className="topbar-group">
@@ -529,14 +548,8 @@ export function Panel(props: PanelProps) {
               Back to 3D
             </button>
           )}
-          <button className="icon-button" onClick={() => props.onTravel('undo')} disabled={!props.canUndo} title="Undo (Ctrl/Cmd Z)" aria-label="Undo">
-            <Icon name="undo" />
-          </button>
-          <button className="icon-button" onClick={() => props.onTravel('redo')} disabled={!props.canRedo} title="Redo (Ctrl/Cmd Shift Z)" aria-label="Redo">
-            <Icon name="redo" />
-          </button>
-          <button className="icon-button" onClick={props.onOpenHelp} title="Mouse, touch and keyboard shortcuts (?)" aria-label="Shortcuts">
-            <Icon name="help" />
+          <button className="icon-button layers-button" onClick={() => setIsLayersOpen(true)} aria-label="Objects list" title="Characters, props and lights">
+            <Icon name="layers" />
           </button>
         </div>
       </header>
@@ -566,6 +579,7 @@ export function Panel(props: PanelProps) {
         }}
         onToggleLock={props.onToggleLock}
         onToggleHidden={props.onToggleHidden}
+        onToggleSolo={props.onToggleSolo}
         onRemove={props.onRemoveObject}
         isOpen={isLayersOpen}
         onClose={() => setIsLayersOpen(false)}
@@ -581,8 +595,11 @@ export function Panel(props: PanelProps) {
       />
 
       <aside
-        className={['card', props.isCardFolded && 'is-collapsed', sheetHeight !== null && 'has-sheet-height'].filter(Boolean).join(' ')}
-        style={props.isPhoneLayout && !props.isCardFolded && sheetHeight !== null ? { height: sheetHeight } : undefined}
+        className={['card', props.isCardFolded && 'is-collapsed', sheetHeight !== null && 'has-sheet-height', cardColor && 'has-color'].filter(Boolean).join(' ')}
+        style={{
+          ...(props.isPhoneLayout && !props.isCardFolded && sheetHeight !== null && { height: sheetHeight }),
+          ...(cardColor && ({ '--card-color': cardColor } as CSSProperties)),
+        }}
         aria-label={cardTitle}
       >
         <div
@@ -594,6 +611,7 @@ export function Panel(props: PanelProps) {
         <header className="card-header">
           {/* On phones the title opens the objects list, to switch to another character without finding it on the stage. */}
           <button className="card-title" onClick={() => setIsLayersOpen(true)} aria-label={`${cardTitle}: pick another object`}>
+            {cardColor && <span className="card-swatch" style={{ background: cardColor }} />}
             <strong>{cardTitle}</strong>
             <Icon name="chevron-down" />
           </button>
@@ -619,7 +637,7 @@ export function Panel(props: PanelProps) {
           {isCharacterMode && !selected && (
             <>
               {characters.length === 0 ? <p className="hint">No character yet.</p> : <p className="hint">Pick a character in the list, or click it on the stage.</p>}
-              <button onClick={() => props.onAddCharacter(DEFAULT_PROFILE)}>Add a mannequin</button>
+              <button onClick={() => props.onAddCharacter({ ...DEFAULT_PROFILE, color: randomObjectColor() })}>Add a mannequin</button>
             </>
           )}
           {isCharacterMode && selected?.isLocked && <LockedCard name={selected.profile.name} onUnlock={() => props.onToggleLock({ kind: 'character', id: selected.id })} onRemove={() => props.onRemoveObject({ kind: 'character', id: selected.id })} />}
@@ -714,13 +732,48 @@ function PoseCard(props: PoseCardProps) {
   const pin = side && isHandPart ? (`hand_${side}` as Pin) : side && /^(ankle|toes)_/.test(selectedControl ?? '') ? (`foot_${side}` as Pin) : null;
   const pinWord = pin?.startsWith('hand') ? 'Hand' : 'Foot';
 
+  const [isPickingPart, setIsPickingPart] = useState(false);
+
   const setPose = (change: Partial<Pose>) => onUpdateCharacter(selected.id, { pose: { ...pose, ...change } });
   const setMotion = (controlName: string, motion: string, degrees: number) =>
     setPose({ joints: { ...joints, [controlName]: { ...joints[controlName], [motion]: degrees } } });
+  const partButton = (controlName: string, label: string) => (
+    <button
+      key={controlName}
+      className={controlName === selectedControl ? 'is-active' : ''}
+      onClick={() => {
+        onSelectControl(controlName);
+        setIsPickingPart(false);
+      }}
+    >
+      {label.charAt(0).toUpperCase() + label.slice(1)}
+    </button>
+  );
 
   return (
     <>
-      {control && selectedControl ? (
+      {isPickingPart ? (
+        <div className="part-picker">
+          <div className="part-picker-head">
+            <strong>Select a part</strong>
+            <button onClick={() => setIsPickingPart(false)}>Cancel</button>
+          </div>
+          <div className="part-picker-list">{MIDLINE_PARTS.map((name) => partButton(name, partName(name)))}</div>
+          {SIDED_PART_GROUPS.map((group) => (
+            <section key={group.title}>
+              <h3>{group.title}</h3>
+              <div className="part-picker-columns">
+                {(['l', 'r'] as const).map((sideLetter) => (
+                  <div key={sideLetter} className="part-picker-list">
+                    <small>{sideLetter === 'l' ? 'Its left' : 'Its right'}</small>
+                    {group.parts.map((base) => partButton(`${base}_${sideLetter}`, partName(base)))}
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      ) : control && selectedControl ? (
         <>
           {Object.entries(control.motions).map(([motionName, motion]) => {
             const words = motionWords(selectedControl, motionName);
@@ -762,6 +815,7 @@ function PoseCard(props: PoseCardProps) {
             )}
             {selectedControl === 'pelvis' && <Tool icon="pin" label={props.isPinFeet ? 'Feet pinned' : 'Pin feet'} title="When on, dragging the hips bends the legs and keeps the feet where they are (key P)" isActive={props.isPinFeet} onClick={props.onTogglePinFeet} />}
             <Tool icon="touch" label="Touch…" title="Pick what this part should touch, from a list or by clicking it" onClick={() => props.onStartTouch(partForControl(selectedControl))} />
+            <Tool icon="list" label="Select" title="Pick another part from a list" onClick={() => setIsPickingPart(true)} />
             <Tool icon="check" label="Done" title="Back to the whole body (key Esc)" onClick={() => onSelectControl(null)} />
           </div>
         </>
@@ -769,6 +823,7 @@ function PoseCard(props: PoseCardProps) {
         <>
           <p className="hint card-hint">Drag any body part to pose it. Drag a ring to twist or turn. Right-click or hold a part for more.</p>
           <div className="tools">
+            <Tool icon="list" label="Select" title="Pick a body part from a list, for hands and other parts that are hard to reach" onClick={() => setIsPickingPart(true)} />
             <Tool icon="reset" label="Reset" title="Reset the whole pose (key Shift R)" onClick={() => setPose({ joints: joints.pelvis?.turn ? { pelvis: { turn: joints.pelvis.turn } } : {} })} />
             <Tool icon="flip" label="Flip" title="Swap left and right (key X)" onClick={() => setPose(mirrorPose(pose, 'flip'))} />
             <Tool
@@ -780,9 +835,7 @@ function PoseCard(props: PoseCardProps) {
             <Tool icon="pin" label={props.isPinFeet ? 'Feet pinned' : 'Pin feet'} title="When on, dragging the hips bends the legs and keeps the feet where they are (key P)" isActive={props.isPinFeet} onClick={props.onTogglePinFeet} />
             <Tool icon="unsink" label="Pull out" title="Pull sunk-in parts out: bend arms and legs out of any body they sink into" onClick={props.onFixOverlaps} />
             <Tool icon="touch" label="Touch…" title="Put one body part on another, of this character or someone else" onClick={() => props.onStartTouch('hand_r')} />
-            <Tool icon="lock" label="Lock" title="A locked character can't be clicked or moved until you unlock it in the list (key L)" onClick={() => props.onToggleLock({ kind: 'character', id: selected.id })} />
             <Tool icon="hand" label="Hands" title="Hand shapes, in Presets" onClick={() => props.onOpenHandPresets('both')} />
-            <Tool icon="trash" label="Remove" title="Remove this character (key Delete; undo brings it back)" isDanger onClick={() => props.onRemoveCharacter(selected.id)} />
           </div>
         </>
       )}

@@ -217,6 +217,8 @@ export function App() {
   const [shapingId, setShapingId] = useState<string | null>(null);
   const [shapingMeasure, setShapingMeasure] = useState<MeasureKey>('heightCm');
   const frontViewBeforeShaping = useRef(false);
+  // Which characters and props were already hidden before "show only this", so turning it off puts them back.
+  const hiddenBeforeSolo = useRef<Set<string> | null>(null);
   // A body part tapped while shaping: it stays lit, and offers its measures while isChoosing.
   const [bodyPart, setBodyPart] = useState<{ characterId: string; label: string; measures: MeasureKey[]; bones: string[]; clientX: number; clientY: number; isChoosing: boolean } | null>(null);
   const shapingCharacter = characters.find((character) => character.id === shapingId) ?? null;
@@ -523,6 +525,32 @@ export function App() {
     if (object.kind === 'character') changeCharacters((list) => list.map((entry) => (entry.id === object.id ? { ...entry, isHidden: !entry.isHidden } : entry)), 'hide');
     if (object.kind === 'prop') changeScene((state) => ({ ...state, sceneProps: state.sceneProps.map((prop) => (prop.id === object.id ? { ...prop, isHidden: !prop.isHidden } : prop)) }), 'hide');
     if (object.kind === 'light') changeScene((state) => ({ ...state, lights: state.lights.map((light) => (light.id === object.id ? { ...light, isHidden: !light.isHidden } : light)) }), 'hide');
+  };
+
+  // Holding or double-clicking an eye shows only that character or prop (lights stay on); again puts back what was hidden before.
+  const toggleSolo = (object: ObjectRef) => {
+    if (object.kind !== 'character' && object.kind !== 'prop') return;
+    const target = `${object.kind}:${object.id}`;
+    const everyone = [...characters.map((entry) => ({ key: `character:${entry.id}`, isHidden: !!entry.isHidden })), ...sceneProps.map((entry) => ({ key: `prop:${entry.id}`, isHidden: !!entry.isHidden }))];
+    const isAlreadyAlone = everyone.every((entry) => (entry.key === target ? !entry.isHidden : entry.isHidden));
+
+    let isHiddenAfter: (key: string) => boolean;
+    if (isAlreadyAlone) {
+      const hiddenBefore = hiddenBeforeSolo.current;
+      hiddenBeforeSolo.current = null;
+      isHiddenAfter = (key) => key !== target && (hiddenBefore?.has(key) ?? false);
+    } else {
+      hiddenBeforeSolo.current = new Set(everyone.filter((entry) => entry.isHidden).map((entry) => entry.key));
+      isHiddenAfter = (key) => key !== target;
+    }
+    changeScene(
+      (state) => ({
+        ...state,
+        characters: state.characters.map((entry) => ({ ...entry, isHidden: isHiddenAfter(`character:${entry.id}`) })),
+        sceneProps: state.sceneProps.map((entry) => ({ ...entry, isHidden: isHiddenAfter(`prop:${entry.id}`) })),
+      }),
+      'solo',
+    );
   };
 
   // The shortcut list people see is in Help.tsx; keep the two in step.
@@ -851,6 +879,7 @@ export function App() {
         onSelectObject={selectObject}
         onRemoveObject={removeObject}
         onToggleHidden={toggleHidden}
+        onToggleSolo={toggleSolo}
         onFocusObject={focusObject}
         onShowLight={(id) => {
           const light = lights.find((entry) => entry.id === id);
@@ -1355,6 +1384,20 @@ export function newCharacterId() {
 export function newLightId() {
   idCounter += 1;
   return `light-${idCounter}`;
+}
+
+// New mannequins and props get a soft random color so they're easy to tell apart. Orange hues are skipped: that's the
+// color a selected body part lights up in.
+export function randomObjectColor(): string {
+  const hue = (45 + Math.random() * 325) % 360;
+  const saturation = 0.45;
+  const lightness = 0.62;
+  const channel = (offset: number) => {
+    const k = (offset + hue / 30) % 12;
+    const value = lightness - saturation * Math.min(lightness, 1 - lightness) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(value * 255).toString(16).padStart(2, '0');
+  };
+  return `#${channel(0)}${channel(8)}${channel(4)}`;
 }
 
 // Shaping shows the body standing straight and facing the camera, where it stands; its real pose is untouched.

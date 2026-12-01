@@ -487,6 +487,20 @@ select,
   pointer-events: none;
 }
 
+.card.has-color {
+  border-top: 5px solid var(--card-color);
+}
+
+.card-swatch {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin-right: 4px;
+  border-radius: 50%;
+  border: 1px solid #0003;
+  background: var(--card-color);
+}
+
 .card-title strong {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -790,6 +804,37 @@ select,
 /* #endregion */
 
 /* #region Picture tiles */
+.part-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 6px 0;
+}
+
+.part-picker-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.part-picker-list {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+
+.part-picker-list small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.part-picker-list button {
+  justify-content: flex-start;
+  min-height: 36px;
+  padding: 4px 10px;
+  text-align: left;
+}
+
 .chip-switch {
   display: flex;
   gap: 6px;
