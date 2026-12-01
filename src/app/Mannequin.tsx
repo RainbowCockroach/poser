@@ -9,7 +9,7 @@
 
 // #region Setup
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Color, Group, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, Quaternion, SphereGeometry, Vector2, Vector3, type BufferGeometry, type Object3D } from 'three';
+import { Color, Group, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, Quaternion, SphereGeometry, Vector2, Vector3, type BufferGeometry, type Object3D } from 'three';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { buildRig, type CharacterProfile, type Shape } from '../core/rig';
 import { CONTROL_FOR_BONE, restRotation, solvePose, type Pose } from '../core/pose';
@@ -44,9 +44,11 @@ interface MannequinProps {
   onMenu: (bone: string, clientX: number, clientY: number) => void;
   // When set, a tap picks the part instead of posing it, and drags stay with the camera.
   onTapPart?: ((bone: string, clientX: number, clientY: number) => void) | null;
+  // Plain colors with no light or shading, for shaping against a picture.
+  isFlat?: boolean;
 }
 
-export function Mannequin({ characterId, profile, pose, highlightedBones, targetBone, pinnedBones, isPencilOnly, isLocked, isPicking, onPick, onGrab, onLookCloser, onMenu, onTapPart }: MannequinProps) {
+export function Mannequin({ characterId, profile, pose, highlightedBones, targetBone, pinnedBones, isPencilOnly, isLocked, isPicking, onPick, onGrab, onLookCloser, onMenu, onTapPart, isFlat = false }: MannequinProps) {
   const rig = useMemo(() => buildRig(profile), [profile]);
   const camera = useThree((state) => state.camera);
   const viewportHeight = useThree((state) => state.size.height);
@@ -57,6 +59,17 @@ export function Mannequin({ characterId, profile, pose, highlightedBones, target
 
   const materials = useMemo(() => {
     const base = new Color(profile.color);
+    if (isFlat) {
+      return {
+        body: new MeshBasicMaterial({ color: base }),
+        joint: new MeshBasicMaterial({ color: base.clone().multiplyScalar(0.82) }),
+        accent: new MeshBasicMaterial({ color: base.clone().multiplyScalar(0.35) }),
+        highlight: new MeshBasicMaterial({ color: '#ff8a3d' }),
+        target: new MeshBasicMaterial({ color: '#7d79f0' }),
+        pinned: new MeshBasicMaterial({ color: base.clone().lerp(new Color('#ff8a3d'), 0.45) }),
+        hover: new MeshBasicMaterial({ color: base.clone().lerp(new Color('#ffffff'), 0.3) }),
+      };
+    }
     return {
       body: new MeshStandardMaterial({ color: base, roughness: 0.65 }),
       joint: new MeshStandardMaterial({ color: base.clone().multiplyScalar(0.82), roughness: 0.5 }),
@@ -66,7 +79,7 @@ export function Mannequin({ characterId, profile, pose, highlightedBones, target
       pinned: new MeshStandardMaterial({ color: base.clone().lerp(new Color('#ff8a3d'), 0.45), roughness: 0.6 }),
       hover: new MeshStandardMaterial({ color: base.clone().lerp(new Color('#ffffff'), 0.3), emissive: '#ff6a00', emissiveIntensity: 0.12, roughness: 0.6 }),
     };
-  }, [profile.color]);
+  }, [profile.color, isFlat]);
 
   const model = useMemo(() => {
     const root = new Group();

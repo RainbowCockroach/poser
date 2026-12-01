@@ -34,7 +34,7 @@ import { partOfBone, pinOfBone, useDragPosing, type TouchTarget } from './useDra
 import { holdHands } from '../core/holding';
 import { Handles } from './Handles';
 import { ReferenceImage, type ReferencePicture } from './ReferenceImage';
-import { bodyPartOfBone, measureLabel, type MeasureKey } from './TouchBodyCard';
+import { bodyPartOfBone, measureLabel, ShapingScreen, type MeasureKey } from './PhoneShaping';
 import { PropMeshes, type PropEntry } from './Props';
 import { normalizeProp, propBoxes, type SceneProp } from '../core/props';
 import { clampFisheyeDegrees, DEFAULT_FISHEYE_DEGREES, DEFAULT_LENS_MM, distanceForLens, fieldOfViewDegrees, fisheyeEquivalentLensMm, normalizeView, type CameraView } from '../core/camera';
@@ -213,10 +213,13 @@ export function App() {
 
   const [mode, setMode] = useState<Mode>('pose');
   const [isPhoneLayout, setIsPhoneLayout] = useState(() => matchMedia(PHONE_LAYOUT_QUERY).matches);
-  const [bodyFocus, setBodyFocus] = useState<{ measure: MeasureKey; isCompact: boolean }>({ measure: 'heightCm', isCompact: false });
-  // A body part tapped on the stage in the phone Body card: it stays lit, and offers its measures while isChoosing.
+  // The full-screen shaping screen (PhoneShaping.tsx) shows only this character; the rest of the interface hides.
+  const [shapingId, setShapingId] = useState<string | null>(null);
+  const [shapingMeasure, setShapingMeasure] = useState<MeasureKey>('heightCm');
+  const frontViewBeforeShaping = useRef(false);
+  // A body part tapped while shaping: it stays lit, and offers its measures while isChoosing.
   const [bodyPart, setBodyPart] = useState<{ characterId: string; label: string; measures: MeasureKey[]; bones: string[]; clientX: number; clientY: number; isChoosing: boolean } | null>(null);
-  const isTouchBody = isPhoneLayout && mode === 'body';
+  const shapingCharacter = characters.find((character) => character.id === shapingId) ?? null;
 
   useEffect(() => {
     const query = matchMedia(PHONE_LAYOUT_QUERY);
@@ -225,11 +228,10 @@ export function App() {
     return () => query.removeEventListener('change', listener);
   }, []);
 
-  // Leaving the Body card or picking someone else drops the lit part, unless the tap on that part is what picked them.
+  // Undo can take away the character being shaped; then there is nothing left to shape.
   useEffect(() => {
-    setBodyPart((part) => (part && mode === 'body' && part.characterId === selectedId ? part : null));
-    setBodyFocus((focus) => ({ ...focus, isCompact: false }));
-  }, [mode, selectedId]);
+    if (shapingId && !shapingCharacter) stopShaping();
+  }, [shapingId, shapingCharacter]);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isCleanView, setIsCleanView] = useState(false);
   const [isCardFolded, setIsCardFolded] = useState(false);
@@ -596,7 +598,7 @@ export function App() {
   }, []);
 
   const highlightedBones =
-    isTouchBody && bodyPart?.characterId === selectedId
+    shapingCharacter && bodyPart && !shapingCharacter.reference?.isAdjusting
       ? bodyPart.bones
       : selectedControl
         ? Object.values(CONTROLS[selectedControl].motions).flatMap((motion) => motion.bones.map(([bone]) => bone))
@@ -605,12 +607,30 @@ export function App() {
   const updateCharacter = (id: string, change: Partial<SceneCharacter>, key = `${id}:${Object.keys(change).join()}`) =>
     changeCharacters((list) => list.map((character) => (character.id === id ? { ...character, ...change } : character)), key);
 
+  const startShaping = (id: string) => {
+    frontViewBeforeShaping.current = isFrontView;
+    setSelectedId(id);
+    setSelectedControl(null);
+    setIsFrontView(true);
+    setShapingId(id);
+  };
+
+  const stopShaping = () => {
+    const reference = shapingCharacter?.reference;
+    if (shapingCharacter && reference?.isAdjusting) updateReference(shapingCharacter.id, { ...reference, isAdjusting: false });
+    setShapingId(null);
+    setBodyPart(null);
+    setIsFrontView(frontViewBeforeShaping.current);
+    // The 3D camera is rebuilt after the flat view; put it back where it was looking before shaping.
+    if (!frontViewBeforeShaping.current && cameraView.current) setCameraJump(cameraView.current);
+  };
+
   // Undo keeps whatever reference picture is showing (see travel), so changing one makes no undo step.
   const updateReference = (id: string, reference: ReferencePicture | undefined) =>
     setScene((current) => ({ ...current, present: { ...current.present, characters: current.present.characters.map((character) => (character.id === id ? { ...character, reference } : character)) } }));
 
   return (
-    <div className={isCleanView ? 'app is-clean' : 'app'}>
+    <div className={['app', isCleanView && 'is-clean', shapingCharacter && 'is-shaping'].filter(Boolean).join(' ')}>
       <div className="stage" ref={stageElement}>
         {/* Draws only when something changes, so phones stay cool. */}
         <Canvas
@@ -634,9 +654,10 @@ export function App() {
           }}
         >
           <Stage
-            characters={characters}
-            sceneProps={sceneProps}
-            lights={lights}
+            characters={shapingCharacter ? [{ ...shapingCharacter, isHidden: false, isLocked: false }] : characters}
+            sceneProps={shapingCharacter ? [] : sceneProps}
+            lights={shapingCharacter ? [] : lights}
+            isShaping={!!shapingCharacter}
             background={background}
             selected={selected}
             selectedLightId={mode === 'light' ? selectedLightId : null}
@@ -694,12 +715,9 @@ export function App() {
             onPose={(id, pose, gestureKey) => updateCharacter(id, { pose }, gestureKey)}
             onUpdateReference={updateReference}
             onTapPart={
-              isTouchBody
+              shapingCharacter
                 ? (characterId, bone, clientX, clientY) => {
-                    const character = characters.find((entry) => entry.id === characterId);
-                    if (!character) return;
-                    const part = bodyPartOfBone(bone, buildRig(character.profile).bones.map((entry) => entry.name));
-                    setSelectedId(characterId);
+                    const part = bodyPartOfBone(bone, buildRig(shapingCharacter.profile).bones.map((entry) => entry.name));
                     setBodyPart(part && { ...part, characterId, clientX, clientY, isChoosing: true });
                   }
                 : null
@@ -718,6 +736,19 @@ export function App() {
           </button>
         )}
       </div>
+      {shapingCharacter && (
+        <ShapingScreen
+          character={shapingCharacter}
+          measure={shapingMeasure}
+          onPickMeasure={setShapingMeasure}
+          onUpdateCharacter={updateCharacter}
+          onUpdateReference={updateReference}
+          canUndo={scene.past.length > 0}
+          canRedo={scene.future.length > 0}
+          onTravel={travel}
+          onDone={stopShaping}
+        />
+      )}
       {bodyPart?.isChoosing && (
         <>
           <div className="menu-backdrop" onClick={() => setBodyPart({ ...bodyPart, isChoosing: false })} />
@@ -728,9 +759,9 @@ export function App() {
                 <button
                   key={measure}
                   role="menuitem"
-                  className={measure === bodyFocus.measure ? 'is-active' : ''}
+                  className={measure === shapingMeasure ? 'is-active' : ''}
                   onClick={() => {
-                    setBodyFocus({ measure, isCompact: true });
+                    setShapingMeasure(measure);
                     setBodyPart({ ...bodyPart, isChoosing: false });
                   }}
                 >
@@ -875,10 +906,7 @@ export function App() {
         onUpdateCharacter={updateCharacter}
         onUpdateReference={updateReference}
         isPhoneLayout={isPhoneLayout}
-        bodyMeasure={bodyFocus.measure}
-        isBodyCompact={bodyFocus.isCompact}
-        onFocusMeasure={(measure, isCompact) => setBodyFocus({ measure, isCompact })}
-        onClearBodyPart={() => setBodyPart(null)}
+        onStartShaping={startShaping}
         onReplaceScene={(next, camera) => {
           changeScene(() => next, 'replace');
           setSceneVersion((version) => version + 1);
@@ -942,7 +970,9 @@ interface StageProps {
   onSelect: (id: string, control: string | null) => void;
   onPose: (id: string, pose: Pose, gestureKey: string) => void;
   onUpdateReference: (id: string, reference: ReferencePicture | undefined) => void;
-  // Set in the phone Body card: a tap on a body part picks what to change instead of posing it.
+  // Only the shaping character, flat colors, no grid or name label.
+  isShaping: boolean;
+  // Set while shaping: a tap on a body part picks what to change instead of posing it.
   onTapPart: ((characterId: string, bone: string, clientX: number, clientY: number) => void) | null;
 }
 
@@ -1187,7 +1217,7 @@ function Stage(props: StageProps) {
         <shadowMaterial opacity={0.18} />
       </mesh>
       <PropMeshes props={props.sceneProps} selectedPropId={props.selectedPropId} isExporting={isExporting} onSelect={props.onSelectProp} onMove={props.onMoveProp} />
-      <Grid visible={isShowingGuides} infiniteGrid cellSize={0.1} sectionSize={1} cellColor="#c9ccd6" sectionColor="#9aa0b3" fadeDistance={25} position={[0, 0.001, 0]} />
+      <Grid visible={isShowingGuides && !props.isShaping} infiniteGrid cellSize={0.1} sectionSize={1} cellColor="#c9ccd6" sectionColor="#9aa0b3" fadeDistance={25} position={[0, 0.001, 0]} />
 
       <group visible={isShowingGuides} position={[leftmost - 0.7, 0, -0.3]}>
         <mesh position={[0, RULER_HEIGHT_METERS / 2, 0]}>
@@ -1218,6 +1248,7 @@ function Stage(props: StageProps) {
             isPencilOnly={props.isPencilOnly}
             isLocked={character.isLocked === true || character.isHidden === true || (character.id === selected?.id && character.reference?.isAdjusting === true)}
             onTapPart={props.onTapPart && ((bone, clientX, clientY) => props.onTapPart!(character.id, bone, clientX, clientY))}
+            isFlat={props.isShaping}
             isPicking={props.isPicking}
             onPick={(object, point) => props.onPick(character.id, object, point)}
             profile={character.profile}
@@ -1249,7 +1280,7 @@ function Stage(props: StageProps) {
               onChange={(reference) => props.onUpdateReference(character.id, reference)}
             />
           )}
-          {character.id === selected?.id && !props.isCleanView && !fisheyeView.isOn && (
+          {character.id === selected?.id && !props.isCleanView && !props.isShaping && !fisheyeView.isOn && (
             <Html position={[character.pose.position?.[0] ?? 0, character.profile.heightCm / 100 + 0.12, character.pose.position?.[2] ?? 0]} center className="name-label" zIndexRange={[1, 0]}>
               {character.profile.name} · {character.profile.heightCm} cm
             </Html>

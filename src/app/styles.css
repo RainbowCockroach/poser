@@ -1180,177 +1180,220 @@ select,
 /* #endregion */
 
 
-/* #region Phone Body card */
-/* Only the tiles scroll; the adjust bar under them stays put, so scrolling can never change a value. */
-.card.is-touch-body {
-  max-height: 56dvh;
+/* #region Phone shaping */
+.shape-body-button {
+  gap: 6px;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 6px;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 650;
 }
 
-.card.is-touch-body .card-body {
-  display: flex;
-  flex-direction: column;
+.shape-body-button small {
+  font-weight: 400;
+  opacity: 0.85;
+}
+
+.phone-body-actions {
+  margin-top: 12px;
+}
+
+.phone-body-actions > * {
   flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  padding-bottom: 0;
+  padding-inline: 4px;
 }
 
-.card.is-touch-body.is-compact .card-tabs {
+/* While shaping, only the stage and these controls show. */
+.app.is-shaping .topbar,
+.app.is-shaping .outliner,
+.app.is-shaping .card {
   display: none;
 }
 
-.touch-body {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-
-.touch-body .segmented {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  margin: 4px 0 6px;
-}
-
-.touch-body .segmented button {
-  min-height: 36px;
-  padding: 4px;
-  font-size: 13px;
-}
-
-.touch-body-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-bottom: 8px;
-}
-
-.measure-tiles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  align-content: start;
-}
-
-.measure-tile {
-  display: grid;
-  justify-items: start;
-  gap: 2px;
-  min-height: 54px;
-  padding: 6px 8px;
-  text-align: left;
-}
-
-.measure-tile small {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.measure-tile strong {
-  font-size: 15px;
-}
-
-.measure-tile.is-active {
-  border: 2px solid var(--accent);
-  background: var(--accent-soft);
-  color: var(--text);
-}
-
-.measure-hint {
-  grid-column: 1 / -1;
-}
-
-.touch-body-actions {
-  flex-wrap: wrap;
-  margin: 2px 0 8px;
-}
-
-.touch-body-compact {
-  display: flex;
-  justify-content: center;
-  padding-top: 6px;
-}
-
-.adjust-bar {
-  flex-shrink: 0;
-  margin: 0 -14px;
-  padding: 8px 14px max(10px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--border);
-  background: var(--background);
-}
-
-.adjust-bar-top {
+.shaping-topbar {
+  position: fixed;
+  z-index: 3;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  pointer-events: none;
 }
 
-.adjust-bar-top strong {
-  flex: 1;
+.shaping-topbar > * {
+  pointer-events: auto;
+}
+
+.shaping-topbar button {
+  white-space: nowrap;
+  min-height: 40px;
+  padding: 0 12px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+}
+
+.shaping-topbar .icon-button {
+  width: 40px;
+  padding: 0;
+  font-size: 17px;
+}
+
+.shaping-topbar button.is-picture {
+  border-color: #ff8a3d;
+  background: #ff8a3d;
+  color: #1d2030;
+}
+
+.shaping-title {
+  flex: 0 1 auto;
+  margin: 0 auto;
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  min-width: 0;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 14px;
+  pointer-events: none;
 }
 
-.adjust-value {
-  min-width: 84px;
-  font: inherit;
-  font-weight: 650;
+.shaping-hint {
+  margin: 0 12px 6px;
+  color: var(--muted);
+  font-size: 12px;
   text-align: center;
 }
 
-input.adjust-value {
-  width: 84px;
-  min-height: 44px;
-  padding: 0 8px;
-  border: 2px solid var(--accent);
-  border-radius: 8px;
+.shaping-controls {
+  order: 2;
+  flex-shrink: 0;
+  padding: 8px 0 max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
   background: var(--surface);
-  color: var(--text);
 }
 
-.adjust-bar-controls {
+/* Wider screens have no flex column to sit in. */
+@media (min-width: 761px) {
+  .shaping-controls {
+    position: fixed;
+    z-index: 3;
+    left: 50%;
+    bottom: 0;
+    width: min(480px, 100%);
+    transform: translateX(-50%);
+    border: 1px solid var(--border);
+    border-radius: 14px 14px 0 0;
+  }
+}
+
+.shaping-chips {
+  display: flex;
+  gap: 6px;
+  padding: 0 12px;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.shaping-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.shaping-chips button {
+  flex-shrink: 0;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.shaping-chips button.is-action {
+  border-style: dashed;
+}
+
+.adjust-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 6px;
+  padding: 10px 12px 0;
 }
 
 .adjust-step {
+  flex-shrink: 0;
   width: 52px;
-  height: 52px;
+  height: 56px;
   font-size: 24px;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
 
+.adjust-end {
+  flex-shrink: 0;
+  width: 36px;
+  height: 56px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+}
+
+.adjust-end.is-danger {
+  color: var(--danger);
+  font-size: 16px;
+}
+
 .adjust-ruler {
   position: relative;
   flex: 1;
-  height: 52px;
-  border-radius: 12px;
-  background-color: var(--surface);
-  background-image: linear-gradient(var(--accent), var(--accent)), repeating-linear-gradient(to right, var(--muted) 0 1px, transparent 1px 12px);
-  background-size: 3px 60%, 100% 40%;
-  background-position: center center, 0 center;
-  background-repeat: no-repeat, repeat-x;
+  min-width: 0;
+  height: 56px;
   border: 1px solid var(--border);
+  border-radius: 12px;
+  background-color: var(--background);
+  background-image: linear-gradient(var(--accent), var(--accent)), repeating-linear-gradient(to right, var(--muted) 0 1px, transparent 1px 12px);
+  background-size: 3px 18px, 100% 14px;
+  background-position: center bottom 4px, left var(--ruler-shift, 0px) bottom 6px;
+  background-repeat: no-repeat, repeat-x;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   cursor: ew-resize;
 }
 
-.adjust-ruler span {
+.adjust-value {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 2px;
-  font-size: 10px;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-height: 28px;
+  padding: 0 8px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+input.adjust-value {
+  width: 90px;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  background: var(--surface);
   text-align: center;
-  color: var(--muted);
-  pointer-events: none;
 }
 
 .part-chooser {

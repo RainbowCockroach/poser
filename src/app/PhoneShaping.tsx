@@ -1,0 +1,412 @@
+/*
+ * Shaping a character on a phone. The Body tab stays short (name, color, keep or share) and its "Shape the body"
+ * button opens a full-screen shaping screen: only that character, flat colors, framed head to feet, one row of
+ * measure chips that only react to taps, and one fixed row that changes the value (− / + in fine steps, hold to
+ * repeat; the ruler in big steps for a sideways drag; tap the number to type). "Picture" turns the same screen into
+ * placing the reference picture. App hides the rest of the interface and picks measures from taps on the body.
+ */
+
+// #region Setup
+import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { DEFAULT_PROFILE, type CharacterProfile } from '../core/rig';
+import type { SceneCharacter } from './App';
+import type { ReferencePicture } from './ReferenceImage';
+import { ColorPicker } from './ColorPicker';
+// #endregion
+
+// #region Config
+export type MeasureKey = 'heightCm' | keyof CharacterProfile['proportions'] | keyof CharacterProfile['build'];
+type Group = 'height' | 'proportions' | 'build';
+
+interface Measure {
+  key: MeasureKey;
+  group: Group;
+  label: string;
+  chipLabel: string;
+  min: number;
+  max: number;
+  fineStep: number;
+  bigStep: number;
+  unit: string;
+}
+
+const MEASURES: Measure[] = [
+  { key: 'heightCm', group: 'height', label: 'Height', chipLabel: 'Height', min: 50, max: 260, fineStep: 1, bigStep: 5, unit: ' cm' },
+  { key: 'headsTall', group: 'proportions', label: 'Heads tall', chipLabel: 'Heads', min: 2, max: 9, fineStep: 0.1, bigStep: 0.5, unit: '' },
+  { key: 'shoulderWidth', group: 'proportions', label: 'Shoulder width', chipLabel: 'Shoulders', min: 0.6, max: 1.8, fineStep: 0.01, bigStep: 0.05, unit: '×' },
+  { key: 'hipWidth', group: 'proportions', label: 'Hip width', chipLabel: 'Hips', min: 0.6, max: 1.8, fineStep: 0.01, bigStep: 0.05, unit: '×' },
+  { key: 'legLength', group: 'proportions', label: 'Leg length', chipLabel: 'Legs', min: 0.6, max: 1.8, fineStep: 0.01, bigStep: 0.05, unit: '×' },
+  { key: 'torsoLength', group: 'proportions', label: 'Torso length', chipLabel: 'Torso', min: 0.6, max: 1.6, fineStep: 0.01, bigStep: 0.05, unit: '×' },
+  { key: 'armLength', group: 'proportions', label: 'Arm length', chipLabel: 'Arms', min: 0.6, max: 1.6, fineStep: 0.01, bigStep: 0.05, unit: '×' },
+  { key: 'neckLength', group: 'proportions', label: 'Neck length', chipLabel: 'Neck', min: 0.3, max: 2, fineStep: 0.01, bigStep: 0.05, unit: '×' },
+  { key: 'handSize', group: 'proportions', label: 'Hand size', chipLabel: 'Hands', min: 0.6, max: 1.6, fineStep: 0.01, bigStep: 0.05, unit: '×' },
+  { key: 'footSize', group: 'proportions', label: 'Foot size', chipLabel: 'Feet', min: 0.6, max: 1.6, fineStep: 0.01, bigStep: 0.05, unit: '×' },
+  { key: 'weight', group: 'build', label: 'Weight (thin – heavy)', chipLabel: 'Weight', min: -1, max: 1, fineStep: 0.05, bigStep: 0.2, unit: '' },
+  { key: 'muscle', group: 'build', label: 'Muscle', chipLabel: 'Muscle', min: 0, max: 1, fineStep: 0.05, bigStep: 0.2, unit: '' },
+  { key: 'chest', group: 'build', label: 'Chest', chipLabel: 'Chest', min: 0, max: 1, fineStep: 0.05, bigStep: 0.2, unit: '' },
+];
+
+// What a tap on each part of the body offers, most likely first. Bone names come from core/rig.ts.
+const BODY_PARTS: { bones: RegExp; label: string; measures: MeasureKey[] }[] = [
+  { bones: /^head$/, label: 'Head', measures: ['headsTall', 'heightCm'] },
+  { bones: /^neck$/, label: 'Neck', measures: ['neckLength', 'headsTall'] },
+  { bones: /^(thoracic_upper|clavicle_[lr])$/, label: 'Shoulders', measures: ['shoulderWidth', 'chest', 'muscle'] },
+  { bones: /^(thoracic_lower|lumbar_upper)$/, label: 'Chest and belly', measures: ['torsoLength', 'chest', 'weight'] },
+  { bones: /^(lumbar_lower|pelvis)$/, label: 'Hips', measures: ['hipWidth', 'torsoLength', 'weight'] },
+  { bones: /^(shoulder|elbow)_[lr]$/, label: 'Arm', measures: ['armLength', 'muscle', 'shoulderWidth'] },
+  { bones: /^(wrist_[lr]|(thumb|index|middle|ring|pinky)_\d_[lr])$/, label: 'Hand', measures: ['handSize', 'armLength'] },
+  { bones: /^(hip|knee)_[lr]$/, label: 'Leg', measures: ['legLength', 'hipWidth', 'weight'] },
+  { bones: /^(ankle|toes)_[lr]$/, label: 'Foot', measures: ['footSize', 'legLength'] },
+];
+
+const RULER_PIXELS_PER_STEP = 24;
+const RULER_START_PIXELS = 10;
+const HOLD_REPEAT_DELAY_MILLISECONDS = 400;
+const HOLD_REPEAT_EVERY_MILLISECONDS = 90;
+
+interface Adjustable {
+  key: string;
+  label: string;
+  chipLabel: string;
+  min: number;
+  max: number;
+  fineStep: number;
+  bigStep: number;
+  value: number;
+  text: string;
+  onChange: (value: number) => void;
+  onReset?: () => void;
+}
+// #endregion
+
+// #region Main flow
+export function bodyPartOfBone(bone: string, allBones: string[]): { label: string; measures: MeasureKey[]; bones: string[] } | null {
+  const part = BODY_PARTS.find((entry) => entry.bones.test(bone));
+  if (!part) return null;
+  const side = /_[lr]$/.test(bone) ? bone.slice(-2) : null;
+  const bones = allBones.filter((name) => part.bones.test(name) && (!side || name.endsWith(side)));
+  return { label: part.label, measures: part.measures, bones };
+}
+
+export function measureLabel(key: MeasureKey) {
+  return MEASURES.find((measure) => measure.key === key)!.label;
+}
+
+interface PhoneBodyCardProps {
+  selected: SceneCharacter;
+  onStartShaping: (id: string) => void;
+  onUpdateCharacter: (id: string, change: Partial<SceneCharacter>) => void;
+  onRemoveCharacter: (id: string) => void;
+  onShareCharacter: () => void;
+  onSaveToMyCharacters: () => void;
+}
+
+export function PhoneBodyCard({ selected, onStartShaping, onUpdateCharacter, onRemoveCharacter, onShareCharacter, onSaveToMyCharacters }: PhoneBodyCardProps) {
+  const { profile } = selected;
+  const downloadProfile = () => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(profile, null, 2)], { type: 'application/json' }));
+    link.download = `${profile.name.toLowerCase().replace(/\s+/g, '-')}.oc.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+
+  return (
+    <>
+      <button className="shape-body-button" onClick={() => onStartShaping(selected.id)}>
+        Shape the body <small>· {profile.heightCm} cm · full screen</small>
+      </button>
+      <label className="field">
+        Name
+        <input value={profile.name} onChange={(event) => onUpdateCharacter(selected.id, { profile: { ...profile, name: event.target.value } })} />
+      </label>
+      <ColorPicker label="Color" value={profile.color} onChange={(color) => onUpdateCharacter(selected.id, { profile: { ...profile, color } })} />
+      <div className="row phone-body-actions">
+        <button onClick={onSaveToMyCharacters}>Save</button>
+        <button onClick={downloadProfile}>Download</button>
+        <button onClick={onShareCharacter}>Share</button>
+        <button className="danger" onClick={() => onRemoveCharacter(selected.id)}>
+          Remove
+        </button>
+      </div>
+    </>
+  );
+}
+
+interface ShapingScreenProps {
+  character: SceneCharacter;
+  measure: MeasureKey;
+  onPickMeasure: (measure: MeasureKey) => void;
+  onUpdateCharacter: (id: string, change: Partial<SceneCharacter>) => void;
+  onUpdateReference: (id: string, reference: ReferencePicture | undefined) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onTravel: (direction: 'undo' | 'redo') => void;
+  onDone: () => void;
+}
+
+export function ShapingScreen({ character, measure, onPickMeasure, onUpdateCharacter, onUpdateReference, canUndo, canRedo, onTravel, onDone }: ShapingScreenProps) {
+  const [pictureKey, setPictureKey] = useState('opacity');
+  const filePicker = useRef<HTMLInputElement>(null);
+  const chips = useRef<HTMLDivElement>(null);
+  const { profile } = character;
+  const reference = character.reference;
+  const isPlacingPicture = reference?.isAdjusting === true;
+
+  const shapeAdjustables: Adjustable[] = MEASURES.map((entry) => {
+    const value = readMeasure(profile, entry);
+    return {
+      ...entry,
+      value,
+      text: formatNumber(value, entry.fineStep) + entry.unit,
+      onChange: (next) => onUpdateCharacter(character.id, { profile: writeMeasure(profile, entry, next) }),
+      onReset: () => onUpdateCharacter(character.id, { profile: writeMeasure(profile, entry, readMeasure(DEFAULT_PROFILE, entry)) }),
+    };
+  });
+
+  const setReference = (change: Partial<ReferencePicture>) => onUpdateReference(character.id, { ...reference!, ...change });
+  const pictureAdjustables: Adjustable[] = reference
+    ? [
+        { key: 'opacity', label: 'See-through', chipLabel: 'See-through', min: 0.1, max: 1, fineStep: 0.05, bigStep: 0.1, value: reference.opacity, text: `${Math.round(reference.opacity * 100)}%`, onChange: (opacity) => setReference({ opacity }) },
+        { key: 'height', label: 'Picture height', chipLabel: 'Height', min: 0.1, max: 20, fineStep: 0.01, bigStep: 0.05, value: reference.height, text: `${Math.round(reference.height * 100)} cm`, onChange: (height) => setReference({ height }) },
+        { key: 'stretch', label: 'Picture width', chipLabel: 'Width', min: 0.5, max: 2, fineStep: 0.01, bigStep: 0.05, value: reference.stretch, text: `${reference.stretch.toFixed(2)}×`, onChange: (stretch) => setReference({ stretch }) },
+        { key: 'left', label: 'Left / right', chipLabel: '↔', min: -5, max: 5, fineStep: 0.005, bigStep: 0.05, value: reference.offset[0], text: `${Math.round(reference.offset[0] * 100)} cm`, onChange: (x) => setReference({ offset: [x, reference.offset[1]] }) },
+        { key: 'up', label: 'Up / down', chipLabel: '↕', min: -5, max: 5, fineStep: 0.005, bigStep: 0.05, value: reference.offset[1], text: `${Math.round(reference.offset[1] * 100)} cm`, onChange: (y) => setReference({ offset: [reference.offset[0], y] }) },
+      ]
+    : [];
+
+  const activeKey = isPlacingPicture ? pictureKey : measure;
+  const adjustables = isPlacingPicture ? pictureAdjustables : shapeAdjustables;
+  const active = adjustables.find((entry) => entry.key === activeKey) ?? adjustables[0];
+
+  // A measure picked by tapping the body may be off to the side of the chip row.
+  useEffect(() => {
+    chips.current?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  }, [activeKey, isPlacingPicture]);
+
+  const pickPicture = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (reference) URL.revokeObjectURL(reference.url);
+    onUpdateReference(character.id, { url: URL.createObjectURL(file), opacity: reference?.opacity ?? 0.6, offset: [0, 0], height: profile.heightCm / 100, stretch: 1, isAdjusting: true });
+  };
+
+  return (
+    <>
+      <div className="shaping-topbar">
+        <button onClick={onDone}>‹ Done</button>
+        <strong className="shaping-title">{isPlacingPicture ? 'Picture' : `${profile.name} · ${profile.heightCm} cm`}</strong>
+        <button
+          className={isPlacingPicture ? 'is-picture' : ''}
+          aria-pressed={isPlacingPicture}
+          onClick={() => {
+            if (!reference) filePicker.current?.click();
+            else setReference({ isAdjusting: !isPlacingPicture });
+          }}
+        >
+          Picture
+        </button>
+        <button className="icon-button" onClick={() => onTravel('undo')} disabled={!canUndo} aria-label="Undo">
+          ↶
+        </button>
+        <button className="icon-button" onClick={() => onTravel('redo')} disabled={!canRedo} aria-label="Redo">
+          ↷
+        </button>
+        <input ref={filePicker} type="file" accept="image/*" onChange={pickPicture} hidden />
+      </div>
+      <div className="shaping-controls">
+        {isPlacingPicture && <p className="shaping-hint">One finger moves the picture · pinch zooms · corners resize</p>}
+        <div className="shaping-chips" ref={chips}>
+          {adjustables.map((entry) => (
+            <button
+              key={entry.key}
+              className={entry.key === active?.key ? 'is-active' : ''}
+              aria-pressed={entry.key === active?.key}
+              onClick={() => (isPlacingPicture ? setPictureKey(entry.key) : onPickMeasure(entry.key as MeasureKey))}
+            >
+              {entry.chipLabel} <strong>{entry.text}</strong>
+            </button>
+          ))}
+          {isPlacingPicture && (
+            <>
+              <button className="is-action" onClick={() => filePicker.current?.click()}>
+                Change…
+              </button>
+              <button className="is-action" onClick={() => setReference({ offset: [0, 0], height: profile.heightCm / 100, stretch: 1 })}>
+                Fit
+              </button>
+            </>
+          )}
+        </div>
+        {active && (
+          <AdjustRow
+            adjustable={active}
+            endButton={
+              isPlacingPicture ? (
+                <button
+                  className="adjust-end is-danger"
+                  aria-label="Remove the picture"
+                  onClick={() => {
+                    URL.revokeObjectURL(reference!.url);
+                    onUpdateReference(character.id, undefined);
+                  }}
+                >
+                  ✕
+                </button>
+              ) : (
+                <button className="adjust-end" aria-label={`Put ${active.label} back`} onClick={active.onReset}>
+                  ↺
+                </button>
+              )
+            }
+          />
+        )}
+      </div>
+    </>
+  );
+}
+
+function AdjustRow({ adjustable, endButton }: { adjustable: Adjustable; endButton: ReactNode }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const [rulerShift, setRulerShift] = useState(0);
+  const holdTimer = useRef(0);
+  const wasHeld = useRef(false);
+  // The row outlives a value while a finger holds −/+, so the repeat must read the newest value, not the first one.
+  const latest = useRef(adjustable);
+  latest.current = adjustable;
+
+  const clampAndRound = (value: number) => {
+    const { min, max, fineStep } = latest.current;
+    return roundToStep(Math.min(max, Math.max(min, value)), fineStep);
+  };
+  const step = (direction: number) => latest.current.onChange(clampAndRound(latest.current.value + direction * latest.current.fineStep));
+
+  const startHold = (direction: number) => {
+    wasHeld.current = false;
+    window.clearTimeout(holdTimer.current);
+    const repeat = () => {
+      wasHeld.current = true;
+      step(direction);
+      holdTimer.current = window.setTimeout(repeat, HOLD_REPEAT_EVERY_MILLISECONDS);
+    };
+    holdTimer.current = window.setTimeout(repeat, HOLD_REPEAT_DELAY_MILLISECONDS);
+  };
+  const stopHold = () => window.clearTimeout(holdTimer.current);
+  const stepButtonProps = (direction: number) => ({
+    onPointerDown: () => startHold(direction),
+    onPointerUp: stopHold,
+    onPointerLeave: stopHold,
+    onPointerCancel: stopHold,
+    onContextMenu: (event: { preventDefault: () => void }) => event.preventDefault(),
+    onClick: () => {
+      if (!wasHeld.current) step(direction);
+      wasHeld.current = false;
+    },
+  });
+
+  // An up-or-down swipe on the ruler never changes anything: it only counts once the finger has clearly gone sideways.
+  const startRuler = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).closest('button, input')) return;
+    const ruler = event.currentTarget;
+    ruler.setPointerCapture(event.pointerId);
+    const { pointerId, clientX: startX, clientY: startY } = event;
+    const startValue = latest.current.value;
+    let isSideways = false;
+    let isIgnored = false;
+    let sidewaysFromX = startX;
+
+    const handleMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId || isIgnored) return;
+      const movedX = moveEvent.clientX - startX;
+      const movedY = moveEvent.clientY - startY;
+      if (!isSideways) {
+        if (Math.abs(movedY) >= RULER_START_PIXELS && Math.abs(movedY) > Math.abs(movedX)) isIgnored = true;
+        if (Math.abs(movedX) < RULER_START_PIXELS || Math.abs(movedX) < Math.abs(movedY) * 1.5) return;
+        isSideways = true;
+        sidewaysFromX = moveEvent.clientX;
+      }
+      const dragged = moveEvent.clientX - sidewaysFromX;
+      setRulerShift(dragged);
+      const steps = Math.trunc(dragged / RULER_PIXELS_PER_STEP);
+      const next = clampAndRound(startValue + steps * latest.current.bigStep);
+      if (next !== latest.current.value) latest.current.onChange(next);
+    };
+    const handleEnd = (endEvent: PointerEvent) => {
+      if (endEvent.pointerId !== pointerId) return;
+      ruler.removeEventListener('pointermove', handleMove);
+      ruler.removeEventListener('pointerup', handleEnd);
+      ruler.removeEventListener('pointercancel', handleEnd);
+      setRulerShift(0);
+    };
+    ruler.addEventListener('pointermove', handleMove);
+    ruler.addEventListener('pointerup', handleEnd);
+    ruler.addEventListener('pointercancel', handleEnd);
+  };
+
+  const commitTyped = () => {
+    if (typed === null) return;
+    const number = Number(typed.replace(',', '.'));
+    setTyped(null);
+    if (typed.trim() !== '' && Number.isFinite(number)) adjustable.onChange(clampAndRound(number));
+  };
+
+  return (
+    <div className="adjust-row">
+      <button className="adjust-step" aria-label={`Less ${adjustable.label}`} {...stepButtonProps(-1)}>
+        −
+      </button>
+      <div className="adjust-ruler" onPointerDown={startRuler} style={{ '--ruler-shift': `${rulerShift}px` } as CSSProperties}>
+        {typed === null ? (
+          <button className="adjust-value" aria-label={`${adjustable.label}: ${adjustable.text}. Type a value`} onClick={() => setTyped(String(roundToStep(adjustable.value, adjustable.fineStep)))}>
+            {adjustable.text}
+          </button>
+        ) : (
+          <input
+            className="adjust-value"
+            type="text"
+            inputMode="decimal"
+            autoFocus
+            value={typed}
+            aria-label={`${adjustable.label}, from ${adjustable.min} to ${adjustable.max}`}
+            onChange={(event) => setTyped(event.target.value)}
+            onBlur={commitTyped}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') commitTyped();
+              if (event.key === 'Escape') setTyped(null);
+            }}
+          />
+        )}
+      </div>
+      <button className="adjust-step" aria-label={`More ${adjustable.label}`} {...stepButtonProps(1)}>
+        +
+      </button>
+      {endButton}
+    </div>
+  );
+}
+// #endregion
+
+// #region Helpers
+function readMeasure(profile: CharacterProfile, measure: Measure): number {
+  if (measure.group === 'height') return profile.heightCm;
+  if (measure.group === 'proportions') return profile.proportions[measure.key as keyof CharacterProfile['proportions']];
+  return profile.build[measure.key as keyof CharacterProfile['build']];
+}
+
+function writeMeasure(profile: CharacterProfile, measure: Measure, value: number): CharacterProfile {
+  if (measure.group === 'height') return { ...profile, heightCm: value };
+  if (measure.group === 'proportions') return { ...profile, proportions: { ...profile.proportions, [measure.key]: value } };
+  return { ...profile, build: { ...profile.build, [measure.key]: value } };
+}
+
+function roundToStep(value: number, step: number) {
+  const decimals = Math.max(0, Math.ceil(-Math.log10(step) - 1e-9));
+  return Number(value.toFixed(decimals));
+}
+
+function formatNumber(value: number, step: number) {
+  const decimals = Math.max(0, Math.ceil(-Math.log10(step) - 1e-9));
+  return value.toFixed(decimals);
+}
+// #endregion
