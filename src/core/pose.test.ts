@@ -5,7 +5,7 @@
 
 // #region Setup
 import { describe, expect, it } from 'vitest';
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { buildRig, type CharacterProfile } from './rig.ts';
 import { forwardKinematics, solvePose, type Pose } from './pose.ts';
 import potat from '../../characters/potat.oc.json';
@@ -101,10 +101,51 @@ describe('joint motions', () => {
   });
 
   it('the fingertip follows the middle finger joint', () => {
-    const solved = solvePose({ joints: { index_l: { middle_flexion: 90 } } });
-    const middleAngle = 2 * Math.acos(solved.rotations.index_2_l.w);
-    const tipAngle = 2 * Math.acos(solved.rotations.index_3_l.w);
-    expect(tipAngle / middleAngle).toBeCloseTo(0.67, 2);
+    const solved = solvePose({ joints: { index_l: { middle_flexion: 90 }, pinky_l: { middle_flexion: 90 } } });
+    const share = (finger: string) => Math.acos(solved.rotations[`${finger}_3_l`].w) / Math.acos(solved.rotations[`${finger}_2_l`].w);
+    expect(share('index')).toBeCloseTo(0.75, 2);
+    expect(share('pinky')).toBeCloseTo(0.75, 2);
+  });
+
+  it('a finger spreads less as it bends and cannot spread at all bent 90', () => {
+    const spreadAt = (bend: number) => {
+      const spread = solvePose({ joints: { index_l: { base_flexion: bend, spread: 20 } } }).rotations.index_1_l;
+      const plain = solvePose({ joints: { index_l: { base_flexion: bend } } }).rotations.index_1_l ?? new Quaternion();
+      return (2 * Math.acos(Math.min(1, Math.abs(spread.dot(plain)))) * 180) / Math.PI;
+    };
+    expect(spreadAt(0)).toBeCloseTo(20, 0);
+    expect(spreadAt(60)).toBeLessThan(spreadAt(30));
+    expect(spreadAt(90)).toBeCloseTo(0, 1);
+  });
+
+  it('bent fingers lean toward the thumb, the little finger most, and its palm bone cups', () => {
+    const rig = buildRig(potat as CharacterProfile);
+    const towardThumb = (pose: Pose, finger: string) => {
+      const world = forwardKinematics(rig, solvePose(pose));
+      return world[`${finger}_3_l`].position.clone().sub(world.wrist_l.position).applyQuaternion(world.wrist_l.quaternion.clone().invert()).z;
+    };
+    const fist = { base_flexion: 90, middle_flexion: 100 };
+    const lean = (finger: string) => towardThumb({ joints: { [`${finger}_l`]: fist } }, finger) - towardThumb({}, finger);
+    expect(Math.abs(lean('index'))).toBeLessThan(0.002);
+    expect(lean('pinky')).toBeGreaterThan(lean('ring'));
+    expect(lean('ring')).toBeGreaterThan(0);
+
+    expect(solvePose({}).rotations.pinky_0_l).toBeUndefined();
+    const cupped = solvePose({ joints: { pinky_l: fist } }).rotations.pinky_0_l;
+    expect((2 * Math.acos(cupped.w) * 180) / Math.PI).toBeGreaterThan(10);
+  });
+
+  it('the wrist bends less far while it is tilted, except along the dart thrower\'s motion', () => {
+    const bendOf = (joints: Pose['joints']) => (2 * Math.acos(solvePose({ joints }).rotations.wrist_l.w) * 180) / Math.PI;
+    const straight = bendOf({ wrist_l: { flexion: 80 } });
+    const tiltedTowardThumb = bendOf({ wrist_l: { flexion: 80, radial_deviation: 20 } });
+    const tiltedTowardLittleFinger = bendOf({ wrist_l: { flexion: 80, radial_deviation: -30 } });
+    expect(straight).toBeCloseTo(80, 0);
+    expect(tiltedTowardThumb).toBeLessThan(65);
+    expect(tiltedTowardLittleFinger).toBeGreaterThan(tiltedTowardThumb);
+    expect(solvePose({ joints: { wrist_l: { flexion: 80, radial_deviation: 20 } } }, { ignoreLimits: true }).rotations.wrist_l.w).toBeLessThan(
+      solvePose({ joints: { wrist_l: { flexion: 80, radial_deviation: 20 } } }).rotations.wrist_l.w,
+    );
   });
 
   it('swings a raised thigh out by the full abduction, then rolls it, like sitting cross-legged', () => {

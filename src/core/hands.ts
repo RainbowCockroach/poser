@@ -45,25 +45,25 @@ export const HAND_SHAPES: Record<string, HandShape> = {
       pinky: { base_flexion: 44, spread: 4, middle_flexion: 56 },
     },
   },
-  // The curled fingers close in toward the base of the thumb, and the thumb lies across the index and middle fingers.
+  // Each finger curls a little more than the one before it, and the thumb lies across the index and middle fingers.
   fist: {
     label: 'Fist',
     fingers: {
       thumb: { cmc_flexion: 10, cmc_abduction: -5, cmc_opposition: 10, mcp_flexion: 35, ip_flexion: 45 },
-      index: { base_flexion: 82, spread: 5, middle_flexion: 95 },
+      index: { base_flexion: 82, middle_flexion: 95 },
       middle: { base_flexion: 86, middle_flexion: 98 },
-      ring: { base_flexion: 89, spread: -8, middle_flexion: 100 },
-      pinky: { base_flexion: 90, spread: -15, middle_flexion: 100 },
+      ring: { base_flexion: 89, middle_flexion: 100 },
+      pinky: { base_flexion: 90, middle_flexion: 100 },
     },
   },
   flat: {
     label: 'Flat',
-    fingers: { thumb: { cmc_flexion: -5, cmc_abduction: -10 }, index: {}, middle: {}, ring: {}, pinky: {} },
+    fingers: { thumb: { cmc_flexion: -5, cmc_abduction: -25 }, index: {}, middle: {}, ring: {}, pinky: {} },
   },
   spread: {
     label: 'Spread',
     fingers: {
-      thumb: { cmc_flexion: -25, cmc_abduction: 10, mcp_flexion: -5, ip_flexion: -10 },
+      thumb: { cmc_flexion: -40, cmc_abduction: -15, mcp_flexion: -5, ip_flexion: -10 },
       index: { spread: 15, base_flexion: -5 },
       middle: { base_flexion: -5 },
       ring: { spread: 12, base_flexion: -5 },
@@ -102,12 +102,13 @@ export const HAND_SHAPES: Record<string, HandShape> = {
       pinky: { base_flexion: 60, middle_flexion: 30 },
     },
   },
-  // Tip to tip; the index angles are close to a measured precision pinch (Domalain 2011: MCP 53, PIP 44).
+  // Tip to tip, the index at a measured tip pinch (Chao 1989: MCP 48, PIP 50). The thumb rises from the thumb-side
+  // edge of the palm and curves gently; swinging it across the palm instead makes it poke out of the middle of the palm.
   pinch: {
     label: 'Pinch',
     fingers: {
-      thumb: { cmc_flexion: 15, cmc_abduction: 0, cmc_opposition: 30, mcp_flexion: 15, ip_flexion: 20 },
-      index: { base_flexion: 55, middle_flexion: 55 },
+      thumb: { cmc_abduction: 5, mcp_flexion: 10, ip_flexion: 20 },
+      index: { base_flexion: 48, middle_flexion: 50 },
       middle: { base_flexion: 25, spread: -3, middle_flexion: 30 },
       ring: { base_flexion: 32, spread: 3, middle_flexion: 38 },
       pinky: { base_flexion: 40, spread: 8, middle_flexion: 45 },

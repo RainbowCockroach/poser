@@ -4,7 +4,10 @@
  * (flexion, abduction, internal_rotation...) and limits from normal human range of motion.
  * Coupled movement like a real body:
  *   - a spine bend spreads over two vertebra segments, the neck over neck and head
- *   - the last finger knuckle follows the middle one at 2/3
+ *   - the last finger knuckle follows the middle one at about 3/4
+ *   - fingers spread less as they bend and lean toward the base of the thumb; the ring and little finger
+ *     bones of the palm curl with their fingers, so a fist cups the palm
+ *   - wrist bend and side tilt limit each other (an oval range, widest along the dart thrower's motion)
  *   - raising an arm lifts the shoulder girdle (scapulohumeral rhythm, about 2:1 above 30 degrees)
  * Shoulder angles are measured against the chest, so the girdle lift never changes where the arm points.
  * Run the checks: npm test
@@ -26,6 +29,8 @@ export interface Motion {
   min: number;
   max: number;
   bones: [bone: string, share: number][];
+  // Scaled by the cosine of this motion of the same control: a finger can't spread once its knuckle is bent 90.
+  fadesWith?: string;
 }
 
 export interface Control {
@@ -126,18 +131,22 @@ const LEFT_AND_MIDLINE_CONTROLS: Record<string, Control> = {
     // The base (CMC) is a saddle joint: across the palm, away from the palm, and a turn of the thumb about its own
     // length (opposition) that brings its pad to face the fingers. The two knuckles curl it across the palm, because
     // a thumb's nail faces sideways compared to the fingers' nails.
+    // Limits put the thumb metacarpal at the measured angles to the index metacarpal: about 61 in front of the palm
+    // and 63 out to the side at most (goniometry of 100 adults, PMC3653006), and flat in the palm plane for a hand on a table.
     motions: {
-      cmc_flexion: { axis: [1, 0, 0], min: -25, max: 50, bones: [['thumb_1_l', 1]] },
-      cmc_abduction: { axis: [0, 0, -1], min: -10, max: 70, bones: [['thumb_1_l', 1]] },
+      cmc_flexion: { axis: [1, 0, 0], min: -40, max: 50, bones: [['thumb_1_l', 1]] },
+      cmc_abduction: { axis: [0, 0, -1], min: -30, max: 35, bones: [['thumb_1_l', 1]] },
       cmc_opposition: { axis: [0, 1, 0], min: -10, max: 35, bones: [['thumb_1_l', 1]] },
       mcp_flexion: { axis: [0.7, 0, -0.71], min: -10, max: 60, bones: [['thumb_2_l', 1]] },
       ip_flexion: { axis: [0.7, 0, -0.71], min: -15, max: 85, bones: [['thumb_3_l', 1]] },
     },
   },
-  index_l: fingerControl('Left index finger', 'index', [-1, 0, 0]),
-  middle_l: fingerControl('Left middle finger', 'middle', [-1, 0, 0]),
-  ring_l: fingerControl('Left ring finger', 'ring', [1, 0, 0]),
-  pinky_l: fingerControl('Left pinky', 'pinky', [1, 0, 0]),
+  // Each knuckle bends about a slightly slanted axis, so bent fingers lean toward the base of the thumb, more toward
+  // the little finger (a bent finger points at the scaphoid). Neighbours lean nearly alike, so they stay side by side.
+  index_l: fingerControl('Left index finger', 'index', [-1, 0, 0], 0),
+  middle_l: fingerControl('Left middle finger', 'middle', [-1, 0, 0], 4),
+  ring_l: fingerControl('Left ring finger', 'ring', [1, 0, 0], 8),
+  pinky_l: fingerControl('Left pinky', 'pinky', [1, 0, 0], 10),
   // Passive ranges with the knee bent: sitting cross-legged takes about 88 flexion, 29 abduction and 62 (up to 82)
   // external rotation (Ganokroj 2021), and the knee about 150; kneeling on the heels takes the knee to about 155.
   hip_l: {
@@ -180,6 +189,8 @@ export const CONTROL_FOR_BONE: Record<string, string> = Object.fromEntries(
     )
     .reverse(),
 );
+// The ring and little finger palm bones move only with their fingers; clicking them picks the palm, like the rest of it.
+for (const side of ['l', 'r']) for (const finger of ['ring', 'pinky']) CONTROL_FOR_BONE[`${finger}_0_${side}`] = `wrist_${side}`;
 
 // solvePose runs tens of thousands of times per touch or hold, so each motion's unit axis is worked out once here.
 const CONTROLS_IN_SOLVE_ORDER = Object.entries(CONTROLS).map(([controlName, control]) => ({
@@ -197,6 +208,18 @@ const ARM_CONTROLS = ['shoulder_girdle', 'shoulder', 'elbow', 'wrist', 'thumb', 
 const LEG_CONTROLS = ['hip', 'knee', 'ankle', 'toes'];
 const ARM_LIFT_BEFORE_GIRDLE_MOVES = 30;
 const MAX_AUTOMATIC_GIRDLE_ELEVATION = 30;
+// Palm bones that curl with their finger's knuckle, per degree of it: about 10 for the ring finger's and 10-15 for the
+// little finger's in a fist; the index and middle ones don't move. The little finger's also turns toward the thumb,
+// measured at 10-15 but kept to about 5 so it doesn't run into the bent ring finger.
+const PALM_CUPPING = [
+  { finger: 'ring', bend: 0.1, turnTowardThumb: 0 },
+  { finger: 'pinky', bend: 0.15, turnTowardThumb: 0.06 },
+];
+// Wrist limits by quarter: bend (flexion +, extension -) and tilt (toward the thumb +, the little finger -). The two
+// quarters of the dart thrower's motion (bent back toward the thumb, forward toward the little finger) stay roomy.
+const WRIST_LIMITS = { flexion: 80, extension: 70, towardThumb: 20, towardLittleFinger: 30 };
+const WRIST_OVAL_POWER = 2;
+const WRIST_DART_THROW_POWER = 4;
 // #endregion
 
 // #region Main flow
@@ -207,13 +230,15 @@ export function solvePose(pose: Pose, options: { ignoreLimits?: boolean } = {}):
   const inOrder: Record<string, Quaternion> = {};
 
   for (const { controlName, isInOrder, motions } of CONTROLS_IN_SOLVE_ORDER) {
-    const angles = pose.joints?.[controlName];
-    if (!angles) continue;
+    const requestedAngles = pose.joints?.[controlName];
+    if (!requestedAngles) continue;
+    const angles = !options.ignoreLimits && controlName.startsWith('wrist_') ? limitWrist(requestedAngles) : requestedAngles;
 
     for (const { motionName, motion, axis, isTwist } of motions) {
       const requested = angles[motionName];
       if (!requested) continue;
-      const degrees = options.ignoreLimits ? requested : Math.min(motion.max, Math.max(motion.min, requested));
+      let degrees = options.ignoreLimits ? requested : Math.min(motion.max, Math.max(motion.min, requested));
+      if (motion.fadesWith) degrees *= Math.cos((Math.min(90, Math.max(0, angles[motion.fadesWith] ?? 0)) * Math.PI) / 180);
       for (const [bone, share] of motion.bones) {
         if (isInOrder) {
           inOrder[bone] = (inOrder[bone] ?? new Quaternion()).multiply(new Quaternion().setFromAxisAngle(axis, (degrees * share * Math.PI) / 180));
@@ -253,6 +278,16 @@ export function solvePose(pose: Pose, options: { ignoreLimits?: boolean } = {}):
     const girdle = (rotations[`clavicle_${side}`] ?? new Quaternion()).clone().multiply(automaticLift);
     rotations[`clavicle_${side}`] = girdle;
     rotations[`shoulder_${side}`] = girdle.clone().invert().multiply(arm);
+
+    // The same axes as a finger's own bend and twist, mirrored for the right hand like every right-side control.
+    const towardPalm = new Vector3(0, 0, side === 'l' ? -1 : 1);
+    const towardThumb = new Vector3(0, side === 'l' ? 1 : -1, 0);
+    for (const { finger, bend, turnTowardThumb } of PALM_CUPPING) {
+      const knuckle = Math.min(90, Math.max(0, pose.joints?.[`${finger}_${side}`]?.base_flexion ?? 0));
+      if (knuckle === 0) continue;
+      const curl = new Quaternion().setFromAxisAngle(towardPalm, (knuckle * bend * Math.PI) / 180);
+      rotations[`${finger}_0_${side}`] = curl.multiply(new Quaternion().setFromAxisAngle(towardThumb, (knuckle * turnTowardThumb * Math.PI) / 180));
+    }
   }
 
   return { position: pose.position ?? [0, 0, 0], rotations };
@@ -333,14 +368,30 @@ export function restRotation(degrees: Vec3 | undefined): Quaternion {
 // #endregion
 
 // #region Helpers
-function fingerControl(label: string, finger: string, spreadAxis: Vec3): Control {
+// Shrinks a bend plus tilt that together go past the wrist's oval range back onto it, keeping their proportion.
+function limitWrist(angles: Record<string, number>): Record<string, number> {
+  const bend = Math.min(WRIST_LIMITS.flexion, Math.max(-WRIST_LIMITS.extension, angles.flexion ?? 0));
+  const tilt = Math.min(WRIST_LIMITS.towardThumb, Math.max(-WRIST_LIMITS.towardLittleFinger, angles.radial_deviation ?? 0));
+  const isDartThrow = (bend < 0 && tilt > 0) || (bend > 0 && tilt < 0);
+  const power = isDartThrow ? WRIST_DART_THROW_POWER : WRIST_OVAL_POWER;
+  const bendShare = Math.abs(bend) / (bend >= 0 ? WRIST_LIMITS.flexion : WRIST_LIMITS.extension);
+  const tiltShare = Math.abs(tilt) / (tilt >= 0 ? WRIST_LIMITS.towardThumb : WRIST_LIMITS.towardLittleFinger);
+  const reach = bendShare ** power + tiltShare ** power;
+  const scale = reach > 1 ? reach ** (-1 / power) : 1;
+  return { ...angles, flexion: bend * scale, radial_deviation: tilt * scale };
+}
+
+function fingerControl(label: string, finger: string, spreadAxis: Vec3, leanTowardThumbDegrees: number): Control {
+  const lean = (leanTowardThumbDegrees * Math.PI) / 180;
   return {
     label,
     motions: {
-      base_flexion: { axis: [0, 0, -1], min: -30, max: 90, bones: [[`${finger}_1_l`, 1]] },
-      spread: { axis: spreadAxis, min: -15, max: 20, bones: [[`${finger}_1_l`, 1]] },
-      // The fingertip joint can't move on its own in a real hand; it follows the middle joint.
-      middle_flexion: { axis: [0, 0, -1], min: 0, max: 100, bones: [[`${finger}_2_l`, 1], [`${finger}_3_l`, 0.67]] },
+      base_flexion: { axis: [-Math.sin(lean), 0, -Math.cos(lean)], min: -30, max: 90, bones: [[`${finger}_1_l`, 1]] },
+      spread: { axis: spreadAxis, min: -15, max: 20, bones: [[`${finger}_1_l`, 1]], fadesWith: 'base_flexion' },
+      // The fingertip joint can't move on its own in a real hand; it follows the middle joint at about 3/4 (0.75 over
+      // all fingers gripping cylinders, Shimawaki 2019; 0.57-0.77 in a fist, Mentzel 2011). Middle joint up to 105
+      // (103-107 across studies, Lee & Jung 2015 review).
+      middle_flexion: { axis: [0, 0, -1], min: 0, max: 105, bones: [[`${finger}_2_l`, 1], [`${finger}_3_l`, 0.75]] },
     },
   };
 }

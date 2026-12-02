@@ -138,6 +138,10 @@ with the same meaning (abduction is always "away from the body").
 | `ankle_l` | `dorsiflexion` (toes up), `inversion` (sole inward) |
 | `toes_l` | `flexion` (curl down) |
 
+Hands couple like real ones: a finger's `spread` fades as its `base_flexion` grows (none at 90), bent fingers lean
+toward the thumb, the ring and little finger palm bones curl with their fingers (a fist cups the palm), and the wrist's
+`flexion` and `radial_deviation` shrink together near their limits.
+
 Tips: flexion and abduction on the shoulder blend (90 + 90 = horizontal, diagonal). The hip turns them in order
 instead (flexion, then abduction, then rotation about the raised thigh), like a clinical measurement: cross-legged
 is about `{ "flexion": 95, "abduction": 20, "internal_rotation": -75 }` per hip, the front shin at a 110 knee and the
