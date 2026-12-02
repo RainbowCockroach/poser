@@ -35,7 +35,14 @@ Each motion has a positive direction and a limit from normal range-of-motion tab
 values, see sources). Coupled motion:
 
 - Spine bends spread over two segments each; neck motion spreads over neck and head (head takes most of the turning).
-- Fingertip joint follows the middle finger joint at 2/3.
+- Fingertip joint follows the middle finger joint at 0.75 (Shimawaki 2019, all fingers gripping cylinders).
+- Fingers spread less as they bend (none at a 90° knuckle) and bend about slightly slanted axes, so bent fingers lean
+  toward the base of the thumb, the little finger most. The ring and little finger palm bones curl with their
+  fingers (about 9° and 13° plus a 5° turn toward the thumb in a fist), so a fist cups the palm.
+- Finger and bone lengths and the knuckle arc come from X-rays of 66 adult hands (Buryanov & Kotiuk 2010): knuckles
+  at about half the hand length, the ring and little finger knuckles further back as their palm bones are shorter.
+- Wrist bend and side tilt limit each other in an oval, kept roomy along the dart thrower's motion (bent back toward
+  the thumb, forward toward the little finger).
 - Shoulder girdle rises when the arm goes past 30° (scapulohumeral rhythm, about 2:1). Shoulder
   angles stay measured against the chest.
 - Dragging solves for the anatomical angles (damped least squares, `src/core/reach.ts`), so a dragged

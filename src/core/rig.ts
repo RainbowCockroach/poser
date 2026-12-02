@@ -85,14 +85,18 @@ const STANDARD_TORSO_HEADS = 2.25;
 const STANDARD_NECK_HEADS = 0.35;
 const STANDARD_BELOW_CHIN_HEADS = 6.5;
 
-// Finger knuckle position across the palm (fraction of palm width, + is the thumb side) and length (fraction of hand length).
+// Per finger: knuckle position across the palm (fraction of palm width, + is the thumb side), how far down the hand
+// the knuckle sits, finger length and the share of each of its three bones (fractions of hand length, measured from
+// joint centres). From X-rays of 66 adult hands (Buryanov & Kotiuk 2010) scaled to a 186 mm hand (Shimawaki 2019):
+// the knuckles make an arc because the palm bones shorten from the middle finger out (64.6, 58.0, 53.7 mm), with the
+// index's long palm bone set deeper in the wrist. The ring and little fingers sit on palm bones that curl in a fist
+// (palmBase: where that bone starts, across and down); the index and middle palm bones are rigid, part of the palm.
 const FINGERS = [
-  { name: 'index', across: 0.375, length: 0.4 },
-  { name: 'middle', across: 0.125, length: 0.44 },
-  { name: 'ring', across: -0.125, length: 0.41 },
-  { name: 'pinky', across: -0.375, length: 0.33 },
+  { name: 'index', across: 0.375, knuckle: 0.5, length: 0.44, bones: [0.486, 0.274, 0.24] },
+  { name: 'middle', across: 0.125, knuckle: 0.503, length: 0.497, bones: [0.483, 0.285, 0.232] },
+  { name: 'ring', across: -0.125, knuckle: 0.467, length: 0.475, bones: [0.469, 0.29, 0.241], palmBase: [-0.1, 0.15] },
+  { name: 'pinky', across: -0.375, knuckle: 0.444, length: 0.38, bones: [0.464, 0.257, 0.279], palmBase: [-0.25, 0.15] },
 ];
-const PHALANX_SHARES = [0.45, 0.3, 0.25];
 // #endregion
 
 // #region Main flow
@@ -244,11 +248,19 @@ export function buildRig(input: CharacterProfile): Rig {
 
   for (const finger of FINGERS) {
     const fingerLength = finger.length * handLength;
-    const knuckleHeight = finger.name === 'pinky' ? -0.52 * handLength : -0.56 * handLength;
     let parent = 'wrist_l';
-    let offset: Vec3 = [0, knuckleHeight, finger.across * palmWidth];
+    let offset: Vec3 = [0, -finger.knuckle * handLength, finger.across * palmWidth];
+    if (finger.palmBase) {
+      const [baseAcross, baseDown] = finger.palmBase;
+      const base: Vec3 = [0, -baseDown * handLength, baseAcross * palmWidth];
+      const knuckle: Vec3 = [0, offset[1] - base[1], offset[2] - base[2]];
+      // No shape of its own: it curls little enough that the knuckle stays inside the palm.
+      left.push({ name: `${finger.name}_0_l`, parent, offset: base, shapes: [] });
+      parent = `${finger.name}_0_l`;
+      offset = knuckle;
+    }
     for (let index = 0; index < 3; index++) {
-      const phalanx = PHALANX_SHARES[index] * fingerLength;
+      const phalanx = finger.bones[index] * fingerLength;
       const radius = fingerRadius * (1 - 0.12 * index);
       const name = `${finger.name}_${index + 1}_l`;
       left.push({
