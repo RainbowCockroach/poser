@@ -105,12 +105,14 @@ export function Mannequin({ characterId, profile, pose, highlightedBones, target
       if (IS_TOUCH_SCREEN && /^(wrist|ankle)_/.test(bone.name)) {
         const palmOrFoot = bone.shapes.find((shape) => shape.kind === 'capsule');
         if (palmOrFoot?.kind === 'capsule') {
-          // A hand is about twice its palm, so its middle is the knuckles; a foot's middle is the middle of its sole.
+          // A hand is about twice its palm, so its middle is the knuckles, near the palm's far end; a foot's middle is
+          // the middle of its sole. The palm's length counts its round ends, which make up most of it.
           const start = new Vector3(...palmOrFoot.start);
           const end = new Vector3(...palmOrFoot.end);
           const isHand = bone.name.startsWith('wrist_');
-          const center = isHand ? end : start.clone().add(end).multiplyScalar(0.5);
-          const radius = Math.max(TOUCH_GRAB_RADIUS, start.distanceTo(end) * (isHand ? 1.25 : 0.8));
+          const palmLength = start.distanceTo(end) + palmOrFoot.radiusStart + palmOrFoot.radiusEnd;
+          const center = isHand ? end.clone().addScaledVector(end.clone().sub(start).normalize(), palmOrFoot.radiusEnd * 0.6) : start.clone().add(end).multiplyScalar(0.5);
+          const radius = Math.max(TOUCH_GRAB_RADIUS, isHand ? palmLength : start.distanceTo(end) * 0.8);
           const grabArea = new Mesh(new SphereGeometry(radius, 12, 8).translate(center.x, center.y, center.z), materials.body);
           grabArea.visible = false;
           grabArea.userData = { bone: bone.name, isGrabArea: true };
