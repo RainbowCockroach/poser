@@ -70,6 +70,9 @@ const BODY_PARTS: { bones: RegExp; label: string; measures: MeasureKey[] }[] = [
 
 const RULER_PIXELS_PER_STEP = 10;
 const RULER_START_PIXELS = 10;
+// One click of a mouse wheel is about 100 pixels, so it moves four fine steps; a trackpad glides through them.
+const WHEEL_PIXELS_PER_STEP = 25;
+const WHEEL_SETTLE_MILLISECONDS = 200;
 const HOLD_REPEAT_DELAY_MILLISECONDS = 400;
 const HOLD_REPEAT_EVERY_MILLISECONDS = 90;
 
@@ -263,7 +266,7 @@ export function ShapingScreen({ character, measure, onPickMeasure, onUpdateChara
           </p>
         )}
         {!isPictureSide && (
-          <p className="shaping-hint for-mouse">Pick a measure · arrow keys change it · Esc leaves</p>
+          <p className="shaping-hint for-mouse">Pick a measure · the wheel or arrow keys change it · Esc leaves</p>
         )}
         {!isAddingPicture && (
           <div className="shaping-chips" ref={chips}>
@@ -322,6 +325,7 @@ export function AdjustRow({ adjustable, endButton }: { adjustable: Adjustable; e
   const [rulerShift, setRulerShift] = useState(0);
   const holdTimer = useRef(0);
   const wasHeld = useRef(false);
+  const ruler = useRef<HTMLDivElement>(null);
   // The row outlives a value while a finger holds −/+, so the repeat must read the newest value, not the first one.
   const latest = useRef(adjustable);
   latest.current = adjustable;
@@ -394,6 +398,37 @@ export function AdjustRow({ adjustable, endButton }: { adjustable: Adjustable; e
     ruler.addEventListener('pointercancel', handleEnd);
   };
 
+  // The wheel turns the ruler like a sideways drag: up or right is more, Shift for big steps. React's wheel listener
+  // can't stop the panel from scrolling, so this one is added by hand.
+  useEffect(() => {
+    const element = ruler.current;
+    if (!element) return;
+    let scrolled = 0;
+    let settleTimer = 0;
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const pixelsPerUnit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1;
+      scrolled -= (event.deltaY + event.deltaX) * pixelsPerUnit;
+      const steps = Math.trunc(scrolled / WHEEL_PIXELS_PER_STEP);
+      setRulerShift(scrolled % (WHEEL_PIXELS_PER_STEP * 4));
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        scrolled = 0;
+        setRulerShift(0);
+      }, WHEEL_SETTLE_MILLISECONDS);
+      if (steps === 0) return;
+      scrolled -= steps * WHEEL_PIXELS_PER_STEP;
+      const { value, fineStep, bigStep } = latest.current;
+      const next = clampAndRound(value + steps * (event.shiftKey ? bigStep : fineStep));
+      if (next !== value) latest.current.onChange(next);
+    };
+    element.addEventListener('wheel', handleWheel, { passive: false });
+    return () => {
+      element.removeEventListener('wheel', handleWheel);
+      window.clearTimeout(settleTimer);
+    };
+  }, []);
+
   const commitTyped = () => {
     if (typed === null) return;
     const number = Number(typed.replace(',', '.'));
@@ -406,7 +441,7 @@ export function AdjustRow({ adjustable, endButton }: { adjustable: Adjustable; e
       <button className="adjust-step" aria-label={`Less ${adjustable.label}`} {...stepButtonProps(-1)}>
         −
       </button>
-      <div className="adjust-ruler" onPointerDown={startRuler} style={{ '--ruler-shift': `${rulerShift}px` } as CSSProperties}>
+      <div className="adjust-ruler" ref={ruler} onPointerDown={startRuler} style={{ '--ruler-shift': `${rulerShift}px` } as CSSProperties}>
         {typed === null ? (
           <button className="adjust-value" aria-label={`${adjustable.label}: ${adjustable.text}. Type a value`} onClick={() => setTyped(String(roundToStep(adjustable.value, adjustable.fineStep)))}>
             {adjustable.text}
