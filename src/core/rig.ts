@@ -241,7 +241,9 @@ export function buildRig(input: CharacterProfile): Rig {
       offset: [0, -forearm, 0],
       shapes: [
         { kind: 'ball', center: [0, 0, 0], radius: upperArmRadius * 0.5 },
-        { kind: 'capsule', start: [0, -0.05 * handLength, 0], end: [0, -0.5 * handLength, 0], radiusStart: palmWidth * 0.42, radiusEnd: palmWidth * 0.5, squash: [0.45, 1, 1] },
+        // The palm runs from the wrist to just past the middle knuckle, 0.58 of the hand length, and is 0.45 wide
+        // (Shimawaki 2019: 107.7 and 86.3 of 185.8 mm). The capsule's round ends make up most of that length.
+        { kind: 'capsule', start: [0, -0.2 * handLength, 0], end: [0, -0.355 * handLength, 0], radiusStart: palmWidth * 0.42, radiusEnd: palmWidth * 0.5, squash: [0.45, 1, 1] },
       ],
     },
   );
