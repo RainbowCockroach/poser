@@ -35,7 +35,7 @@ npm run poser -- help   # CLI for agents: render, touch, check, pose (see AGENTS
   Hands › My hand shapes, downloadable as a `poser.hand/1` file).
 - Shaping: "Shape the body" in the Model tab opens the shaping mode on phones and computers alike. Only that
   character shows, standing flat and facing you, next to a height ruler; pick a measure (on phones also by tapping
-  the body) and change it with − / +, the ruler or the arrow keys. "Picture" places a reference picture over it.
+  the body) and change it with − / +, the ruler (drag it, or turn the mouse wheel over it) or the arrow keys. "Picture" places a reference picture over it.
 - Shortcuts: the "?" button lists them (F look closer, 1–4 views, R reset, M mirror, X flip, G drop to floor,
   H hide the controls). Middle-drag or Alt-drag turns the camera even on top of a character.
 - Pictures: poses, hand shapes, lenses and light presets are tiles drawn on the selected character.
