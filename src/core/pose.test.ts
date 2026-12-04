@@ -42,6 +42,30 @@ describe('rig proportions', () => {
     const rig = buildRig(bush as CharacterProfile);
     expect(rig.headHeight / rig.heightMeters).toBeGreaterThan(0.25);
   });
+
+  it('a hand is about 11% of the height at any head count, a toddler a little more and wider', () => {
+    const handOf = (heightCm: number, headsTall: number) => {
+      const rig = buildRig({ heightCm, proportions: { headsTall } } as CharacterProfile);
+      const bone = (name: string) => rig.bones.find((entry) => entry.name === name)!;
+      const capsuleOf = (name: string) => bone(name).shapes.find((shape) => shape.kind === 'capsule')!;
+      const tip = [1, 2, 3].reduce((sum, index) => {
+        const phalanx = capsuleOf(`middle_${index}_l`);
+        return phalanx.kind === 'capsule' ? sum - phalanx.end[1] : sum;
+      }, -bone('middle_1_l').offset[1]);
+      const palm = capsuleOf('wrist_l');
+      const wrist = capsuleOf('elbow_l');
+      if (palm.kind !== 'capsule' || wrist.kind !== 'capsule') throw new Error('Hand shapes changed');
+      return { share: tip / (heightCm / 100), width: (2 * palm.radiusEnd) / tip, wrist: wrist.radiusEnd / palm.radiusEnd };
+    };
+    for (const [heightCm, headsTall] of [[170, 7.5], [135, 6.3], [110, 5.5]]) {
+      expect(handOf(heightCm, headsTall).share).toBeCloseTo(0.11, 2);
+      expect(handOf(heightCm, headsTall).width).toBeCloseTo(0.45, 2);
+    }
+    const toddler = handOf(85, 4);
+    expect(toddler.share).toBeCloseTo(0.118, 2);
+    expect(toddler.width).toBeCloseTo(0.5, 2);
+    expect(toddler.wrist).toBeCloseTo(0.72, 2);
+  });
 });
 
 describe('joint motions', () => {

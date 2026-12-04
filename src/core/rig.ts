@@ -91,11 +91,12 @@ const STANDARD_BELOW_CHIN_HEADS = 6.5;
 // the knuckles make an arc because the palm bones shorten from the middle finger out (64.6, 58.0, 53.7 mm), with the
 // index's long palm bone set deeper in the wrist. The ring and little fingers sit on palm bones that curl in a fist
 // (palmBase: where that bone starts, across and down); the index and middle palm bones are rigid, part of the palm.
+// Thickness is relative to the middle finger (Greiner 1991, 2,300 soldiers: middle joint 2.30, 2.25, 2.14, 1.92 cm).
 const FINGERS = [
-  { name: 'index', across: 0.375, knuckle: 0.5, length: 0.44, bones: [0.486, 0.274, 0.24] },
-  { name: 'middle', across: 0.125, knuckle: 0.503, length: 0.497, bones: [0.483, 0.285, 0.232] },
-  { name: 'ring', across: -0.125, knuckle: 0.467, length: 0.475, bones: [0.469, 0.29, 0.241], palmBase: [-0.1, 0.15] },
-  { name: 'pinky', across: -0.375, knuckle: 0.444, length: 0.38, bones: [0.464, 0.257, 0.279], palmBase: [-0.25, 0.15] },
+  { name: 'index', across: 0.375, knuckle: 0.5, length: 0.44, bones: [0.486, 0.274, 0.24], thickness: 1.02 },
+  { name: 'middle', across: 0.125, knuckle: 0.503, length: 0.497, bones: [0.483, 0.285, 0.232], thickness: 1 },
+  { name: 'ring', across: -0.125, knuckle: 0.467, length: 0.475, bones: [0.469, 0.29, 0.241], thickness: 0.95, palmBase: [-0.1, 0.15] },
+  { name: 'pinky', across: -0.375, knuckle: 0.444, length: 0.38, bones: [0.464, 0.257, 0.279], thickness: 0.85, palmBase: [-0.25, 0.15] },
 ];
 // #endregion
 
@@ -130,10 +131,20 @@ export function buildRig(input: CharacterProfile): Rig {
 
   const upperArm = 1.3 * unit * proportions.armLength;
   const forearm = 1.15 * unit * proportions.armLength;
-  const handLength = 0.8 * unit * proportions.handSize;
-  const palmWidth = 0.45 * handLength;
+  // A hand is about 11% of the height at every age, so it follows the height, not the head (Snyder 1975, Wen 2020,
+  // Greiner 1991). Toddlers' hands are a little bigger for their height, wider, with a longer palm; that
+  // fades in from 5.5 heads tall (about 5 years) to 4 (1-2 years) (Snyder 1975, Cheng 2018: 5,800 children aged 2-6).
+  // Finger proportions and finger thickness against the hand's width stay the same at every age.
+  const toddler = Math.min(1, Math.max(0, (5.5 - proportions.headsTall) / 1.5));
+  const handLength = (0.11 + 0.008 * toddler) * height * proportions.handSize;
+  const palmWidth = (0.45 + 0.05 * toddler) * handLength;
+  const palmStretch = 1 + 0.04 * toddler;
   const upperArmRadius = 0.2 * thickness * limbThickness;
-  const fingerRadius = 0.1 * palmWidth;
+  // Middle finger: 0.245 of the hand's width at its middle joint, 0.205 at the last one (Greiner 1991).
+  const fingerRadius = 0.125 * palmWidth;
+  // The wrist is about 0.72 of the hand's width (Greiner 1991). It is mostly bone and tendon, so muscle and the extra
+  // stockiness of short characters stop before it; only fat thickens it a little.
+  const wristRadius = 0.36 * palmWidth * (1 + 0.2 * fat);
 
   const footLength = 1.1 * unit * proportions.footSize;
   const ankleHeight = 0.3 * unit;
@@ -232,7 +243,7 @@ export function buildRig(input: CharacterProfile): Rig {
       offset: [0, -upperArm, 0],
       shapes: [
         { kind: 'ball', center: [0, 0, 0], radius: upperArmRadius * 0.78 },
-        { kind: 'capsule', start: [0, 0, 0], end: [0, -forearm, 0], radiusStart: upperArmRadius * 0.8, radiusEnd: upperArmRadius * 0.55 },
+        { kind: 'capsule', start: [0, 0, 0], end: [0, -forearm, 0], radiusStart: upperArmRadius * 0.8, radiusEnd: wristRadius },
       ],
     },
     {
@@ -240,21 +251,22 @@ export function buildRig(input: CharacterProfile): Rig {
       parent: 'elbow_l',
       offset: [0, -forearm, 0],
       shapes: [
-        { kind: 'ball', center: [0, 0, 0], radius: upperArmRadius * 0.5 },
-        // The palm runs from the wrist to just past the middle knuckle, 0.58 of the hand length, and is 0.45 wide
-        // (Shimawaki 2019: 107.7 and 86.3 of 185.8 mm). The capsule's round ends make up most of that length.
-        { kind: 'capsule', start: [0, -0.2 * handLength, 0], end: [0, -0.355 * handLength, 0], radiusStart: palmWidth * 0.42, radiusEnd: palmWidth * 0.5, squash: [0.45, 1, 1] },
+        { kind: 'ball', center: [0, 0, 0], radius: wristRadius * 0.91 },
+        // The palm runs from the wrist to just past the middle knuckle, 0.58 of the hand length, and is 0.45 wide (a
+        // toddler's 0.6 and 0.5) (Shimawaki 2019: 107.7 and 86.3 of 185.8 mm). The capsule's round ends make up most of that length.
+        { kind: 'capsule', start: [0, -0.2 * handLength * palmStretch, 0], end: [0, -0.355 * handLength * palmStretch, 0], radiusStart: palmWidth * 0.42, radiusEnd: palmWidth * 0.5, squash: [0.45, 1, 1] },
       ],
     },
   );
 
   for (const finger of FINGERS) {
-    const fingerLength = finger.length * handLength;
+    // A longer palm leaves the fingertips where they were.
+    const fingerLength = (finger.length - finger.knuckle * (palmStretch - 1)) * handLength;
     let parent = 'wrist_l';
-    let offset: Vec3 = [0, -finger.knuckle * handLength, finger.across * palmWidth];
+    let offset: Vec3 = [0, -finger.knuckle * palmStretch * handLength, finger.across * palmWidth];
     if (finger.palmBase) {
       const [baseAcross, baseDown] = finger.palmBase;
-      const base: Vec3 = [0, -baseDown * handLength, baseAcross * palmWidth];
+      const base: Vec3 = [0, -baseDown * palmStretch * handLength, baseAcross * palmWidth];
       const knuckle: Vec3 = [0, offset[1] - base[1], offset[2] - base[2]];
       // No shape of its own: it curls little enough that the knuckle stays inside the palm.
       left.push({ name: `${finger.name}_0_l`, parent, offset: base, shapes: [] });
@@ -263,7 +275,7 @@ export function buildRig(input: CharacterProfile): Rig {
     }
     for (let index = 0; index < 3; index++) {
       const phalanx = finger.bones[index] * fingerLength;
-      const radius = fingerRadius * (1 - 0.12 * index);
+      const radius = fingerRadius * finger.thickness * (1 - 0.12 * index);
       const name = `${finger.name}_${index + 1}_l`;
       left.push({
         name,

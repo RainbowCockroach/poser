@@ -41,6 +41,11 @@ values, see sources). Coupled motion:
   fingers (about 9° and 13° plus a 5° turn toward the thumb in a fist), so a fist cups the palm.
 - Finger and bone lengths and the knuckle arc come from X-rays of 66 adult hands (Buryanov & Kotiuk 2010): knuckles
   at about half the hand length, the ring and little finger knuckles further back as their palm bones are shorter.
+- Hand size follows the height, not the head: about 11% of it at every age (Snyder 1975, Wen 2020, Greiner 1991).
+  Toddlers (5.5 heads tall down to 4) get a hand up to 11.8% of the height, 0.5 instead of 0.45 as wide as long and
+  a palm 4% longer (Snyder 1975, Cheng 2018). Finger thickness is measured adult thickness against the hand's width
+  (Greiner 1991), the little finger 15% thinner than the middle; the wrist is 0.72 of the hand's width and only
+  fat thickens it.
 - Wrist bend and side tilt limit each other in an oval, kept roomy along the dart thrower's motion (bent back toward
   the thumb, forward toward the little finger).
 - Shoulder girdle rises when the arm goes past 30° (scapulohumeral rhythm, about 2:1). Shoulder

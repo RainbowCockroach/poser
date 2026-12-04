@@ -63,7 +63,9 @@ Rest pose: standing, arms hanging, palms facing the thighs, thumbs forward. Ever
 }
 ```
 
-Multipliers are relative to a realistic adult (1 = average). `weight` is −1 (thin) to 1 (heavy).
+Multipliers are relative to a realistic adult (1 = average). `weight` is −1 (thin) to 1 (heavy). Hands follow the
+height (about 11% of it, `handSize` 1), not the head, so a chibi or a child gets real-sized hands; at 5.5 heads and
+below they turn into a toddler's, a little bigger and wider.
 
 ## Scene file (`*.scene.json`)
 

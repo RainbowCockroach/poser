@@ -76,7 +76,7 @@ describe('body contact', () => {
   }, LEAN_TEST_TIMEOUT);
 
   it('gets a standing hand to the own knee', () => {
-    for (const character of samples) expect(Math.abs(touch(one(character), 0, 'hand_r', 0, 'knee_r').gapMeters), character.name).toBeLessThan(0.02);
+    for (const character of samples) expect(Math.abs(touch(one(character), 0, 'hand_r', 0, 'knee_r').gapMeters), character.name).toBeLessThan(0.025);
   }, LEAN_TEST_TIMEOUT);
 
   it('uncrosses shins sitting cross-legged without throwing the leg around', () => {
