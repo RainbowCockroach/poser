@@ -14,6 +14,8 @@ node src/cli/poser.ts render scenes/sample.scene.json --focus hand_r --character
 node src/cli/poser.ts hand   scenes/sample.scene.json Potat fist --hand r               # whole hand shape
 node src/cli/poser.ts prop   scenes/sample.scene.json box --x 0.5 --z 0.2 --size 0.45,0.45,0.45   # a seat; then pose Bush "Sit on a chair"
 node src/cli/poser.ts camera scenes/sample.scene.json --position 1.5,0.5,2 --look-at 0,0.9,0 --lens 24 --name "low"
+node src/cli/poser.ts light  scenes/sample.scene.json spot --add --position 0,3.2,0.3 --point-at 0,0,0.3 --cone 22
+node src/cli/poser.ts light  scenes/sample.scene.json Sun --turn 120 --tilt -15      # low evening sun
 node src/cli/poser.ts render scenes/sample.scene.json --view low          # or --view three-quarter --lens 85
 node src/cli/poser.ts pose   scenes/sample.scene.json Bush "Sit on a chair"
 node src/cli/poser.ts touch  scenes/sample.scene.json Potat hand_r head --target Bush
@@ -78,9 +80,9 @@ below they turn into a toddler's, a little bigger and wider.
                 "joints": { "pelvis": { "turn": 90 }, "elbow_l": { "flexion": 90 }, "knee_r": { "flexion": 45 } } } }
   ],
   "lights": [
-    { "kind": "ambient", "color": "#ffffff", "groundColor": "#b9a99a", "intensity": 1.2, "position": [0, 5, 0], "target": [0, 1, 0], "castShadow": false },
-    { "kind": "spot", "color": "#fff4e5", "intensity": 3, "position": [2.2, 3, 2.8], "target": [0, 1, 0], "castShadow": true,
-      "coneDegrees": 35, "softness": 0.5 }
+    { "kind": "sky", "color": "#ffffff", "groundColor": "#b9a99a", "brightness": 1.2 },
+    { "kind": "spot", "color": "#fff4e5", "brightness": 4, "position": [0, 3.2, 0.3], "turn": 0, "tilt": -90, "shadows": true,
+      "reach": 10, "cone": 22, "softness": 0.4 }
   ],
   "background": "#eef0f5"
 }
@@ -104,11 +106,15 @@ degrees like a character's. A prop faces +Z, so a ramp's high end is on its −Z
 so put the seat under the character first, then apply a sitting pose. `PROP_KINDS` in `src/core/props.ts`. Angles are degrees and are clamped to
 the real human range, so asking for more than a body can do just stops at the limit.
 
-Lights: `kind` is `sun`, `spot`, `point` (a lamp) or `ambient`. Each shines from `position` toward `target`.
-`intensity` (0–10) is the brightness at the target for every kind, so moving a lamp away doesn't dim the
-character. `coneDegrees` (5–80, half the cone) and `softness` (0–1) are spot only; `groundColor` is ambient
-only. `lights` and `background` are optional; leaving them out gives the default soft daylight. Presets
-are `LIGHT_PRESETS` in `src/core/lights.ts`.
+Lights are free objects like props, tied to nothing: a `position` and a direction. `kind` is `spot`, `lamp` (shines
+all around), `sun` or `sky` (soft light from everywhere). `turn` works like a prop's (0 points toward +Z, 90 toward +X)
+and `tilt` is 0 level, −90 straight down, 90 up; a lamp has no direction and a sky has neither. A sun only has a
+direction: its `position` is where its marker sits, and its shadows are centred where its ray through the marker
+lands, so keep the marker over the scene. Spots and lamps dim with distance like real ones: `brightness` (0–10) is
+what they give at 3 m, four times that at 1.5 m, and they fade out by `reach` meters. `cone` (5–80, half the beam)
+and `softness` (0–1) are spot only; `groundColor` is sky only; `shadows` is true or false. The `light` command (or
+"Point at…" in the app) turns a light toward a point once, nothing is remembered. `lights` and `background` are
+optional; leaving them out gives the default soft daylight. Presets are `LIGHT_PRESETS` in `src/core/lights.ts`.
 
 ## Pose file (`poses/*.pose.json`)
 

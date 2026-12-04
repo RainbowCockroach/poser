@@ -28,7 +28,7 @@ export interface ObjectRef {
 }
 
 const HOLD_MILLISECONDS = 500;
-const LIGHT_LABELS: Record<LightKind, string> = { sun: 'Sun', spot: 'Spot', point: 'Lamp', ambient: 'Ambient' };
+const LIGHT_LABELS: Record<LightKind, string> = { sun: 'Sun', spot: 'Spot', lamp: 'Lamp', sky: 'Sky' };
 // #endregion
 
 // #region Main flow

@@ -64,7 +64,7 @@ values, see sources). Coupled motion:
 2. ✅ Direct posing: drag any body part (hands and feet pull the whole limb), move the hips with or without
    pinned feet, undo/redo, mirror and flip, pose library (presets + My poses + `.pose.json` files), drop to floor.
    Twists (head turn, forearm roll, …) stay on sliders.
-3. ✅ Lights: sun/spot/lamp/ambient with color, brightness, shadows, placed by angle around the target; 6 presets;
+3. ✅ Lights: sun/spot/lamp/ambient with color, brightness, shadows, placed by angle around the target (redone in 24 as free objects; ambient is now sky); 6 presets, 7 since 24;
    saved in the scene file and undoable. PNG export of the current view (up to 4096 px, optional transparent
    background, helpers hidden). GitHub Pages deploy from `main`.
 4. ✅ Contact: `touch` puts one body part on another (own body or another character; limbs bend, torsos slide),
@@ -149,7 +149,7 @@ no wheel or middle button), so extra buttons and keys are only faster ways.
     220 ms after. A cube map (six renders, drei's Fisheye) would only be needed to see behind the camera. The CLI traces fisheye rays directly. The
     objects list has an eye per object (hidden: not drawn, not clickable, not a seat to land on, a light is off;
     saved as `hidden`). Focus (card button, F, double-click a row) frames the selected character or part, prop, or a
-    light with the spot it shines at.
+    light with where its ray lands.
 19. ✅ Floor sitting: the hip turns flexion, abduction and rotation in order (not blended), hip external rotation
     goes to 80°, hip flexion to 130° and the knee to 155° (passive ranges with the knee bent), so cross-legged and
     kneeling poses fit. "Meditate" preset (easy pose: shins stacked, each foot under the other knee, knees no
@@ -174,6 +174,14 @@ no wheel or middle button), so extra buttons and keys are only faster ways.
     and "Shape the body" opens the same shaping mode, its controls in a panel where the card was (like hand
     editing), arrow keys changing the value and Esc leaving. Tapping the body to pick a measure is phones only. The
     reference picture and the height ruler show only in this mode.
+24. ✅ Lights as free objects (like 3ds Max's free lights, Blender's and Unity's light objects): a position and a
+    direction (turn, tilt), with no target, so a spot can light the floor between two characters. Kinds sun, spot,
+    lamp, sky. Spots and lamps dim with distance (brightness given at 3 m, inverse square, faded out by `reach`, the
+    same curve as three.js) instead of keeping the target's brightness. On the stage: the ball (slide), the arrow
+    (lift), a dotted line to the floor, a selected spot's beam, and an aim dot where the ray lands that turns the light
+    as it is dragged over anything. On the card: "Point at…" (aim once at a click), "From my view", "Look through"
+    (the camera jumps to the light) and exact position, turn and tilt. CLI and MCP: `light`. Older scene files'
+    lights are not read (the app had no users yet).
 
 ## Sources
 
