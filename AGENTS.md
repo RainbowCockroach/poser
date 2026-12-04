@@ -12,7 +12,7 @@ node src/cli/poser.ts help                                     # every command a
 node src/cli/poser.ts render scenes/sample.scene.json --view front --out front.png
 node src/cli/poser.ts render scenes/sample.scene.json --focus hand_r --character Bush   # close-up of one part
 node src/cli/poser.ts hand   scenes/sample.scene.json Potat fist --hand r               # whole hand shape
-node src/cli/poser.ts prop   scenes/sample.scene.json chair --x 0.5 --z 0.2             # then pose Bush "Sit on a chair"
+node src/cli/poser.ts prop   scenes/sample.scene.json box --x 0.5 --z 0.2 --size 0.45,0.45,0.45   # a seat; then pose Bush "Sit on a chair"
 node src/cli/poser.ts camera scenes/sample.scene.json --position 1.5,0.5,2 --look-at 0,0.9,0 --lens 24 --name "low"
 node src/cli/poser.ts render scenes/sample.scene.json --view low          # or --view three-quarter --lens 85
 node src/cli/poser.ts pose   scenes/sample.scene.json Bush "Sit on a chair"
@@ -96,11 +96,12 @@ for a fisheye picture, and `"fisheyeDegrees": 100`–`160` corner to corner for 
 opens with; `"views"` is a list of the same with a `"name"`. `lensMm` is a full-frame lens (24 wide, 50 normal,
 85 portrait); wide lenses exaggerate depth, which artists use for dramatic poses.
 
-Props (optional `props` list): `{ "kind": "chair", "position": [0.5, 0, 0.2], "turn": 0, "size": [0.45, 0.45, 0.45], "color": "#b9a58c" }`.
-`kind` is `chair`, `stool`, `box`, `step`, `wall` or `table`; `size` is width, height, depth in meters (for a chair
-or stool the height is the seat); `turn` is degrees like a character's. A prop faces +Z, so a chair's back is
-on its −Z side. `drop` and `pose` land a character on a prop top that is at most 25 cm above its lowest point,
-so put the chair under the character first, then apply a sitting pose. `PROP_KINDS` in `src/core/props.ts`. Angles are degrees and are clamped to
+Props (optional `props` list): `{ "kind": "box", "position": [0.5, 0, 0.2], "turn": 0, "size": [0.45, 0.45, 0.45], "color": "#c9b79c" }`.
+`kind` is a basic shape: `box` (a cube), `cylinder`, `sphere`, `cone`, `pyramid`, `prism` (a triangle, ridge front to
+back), `ramp` (high end at the back) or `dome`; build furniture from several (a cube for a seat, a thin wide one for a
+wall). An unknown kind opens as a box. `size` is width, height, depth in meters, the box the shape fills; `turn` is
+degrees like a character's. A prop faces +Z, so a ramp's high end is on its −Z side. `drop` and `pose` land a character on a prop top that is at most 25 cm above its lowest point,
+so put the seat under the character first, then apply a sitting pose. `PROP_KINDS` in `src/core/props.ts`. Angles are degrees and are clamped to
 the real human range, so asking for more than a body can do just stops at the limit.
 
 Lights: `kind` is `sun`, `spot`, `point` (a lamp) or `ambient`. Each shines from `position` toward `target`.

@@ -1,6 +1,6 @@
 /*
  * Renders a scene to a PNG without a browser or GPU, for the CLI and the MCP server.
- * A small ray tracer over the same shapes the app draws (balls, ellipsoids, tapered capsules, prop boxes),
+ * A small ray tracer over the same shapes the app draws (balls, ellipsoids, tapered capsules, prop solids),
  * lit by the scene lights with hard shadows on a floor in the background color.
  * Light math follows three.js (Lambert part of MeshStandardMaterial, ACES tone mapping), so a render
  * looks close to the app's "Save PNG", minus soft shadow edges and shine.
@@ -13,7 +13,7 @@ import { Color, Matrix3, Matrix4, Quaternion, Vector3 } from 'three';
 import { forwardKinematics, solvePose, type Pose } from '../core/pose.ts';
 import type { SceneLight } from '../core/lights.ts';
 import type { Rig } from '../core/rig.ts';
-import { propBoxes, type SceneProp } from '../core/props.ts';
+import { propBoxes, SHAPE_SOLIDS, type PropKind, type SceneProp } from '../core/props.ts';
 import { clampFisheyeDegrees, fieldOfViewDegrees, fisheyeEquivalentLensMm, fisheyeRay, type CameraView } from '../core/camera.ts';
 // #endregion
 
@@ -57,8 +57,10 @@ export const VIEWS: Record<View, Vec3Tuple> = {
 type Vec3Tuple = [number, number, number];
 
 interface Primitive {
-  kind: 'sphere' | 'ellipsoid' | 'capsule' | 'box';
+  kind: 'sphere' | 'ellipsoid' | 'capsule' | 'solid';
   bone: string;
+  // Solids only: which prop shape fills the box of half-size `radii`.
+  shape: PropKind;
   // World → local: subtract `origin`, then multiply by `toLocal` (a rotation).
   origin: Vector3;
   toLocal: Matrix3;
@@ -100,7 +102,7 @@ export function renderScene(scene: RenderScene, options: RenderOptions): { width
       const center = new Vector3(...box.center);
       const radii = new Vector3(...box.halfSize);
       return {
-        kind: 'box', bone: '', origin: center, toLocal: toWorld.clone().transpose(), toWorld, radius: 0, radii, start: new Vector3(), end: new Vector3(),
+        kind: 'solid', shape: box.shape, bone: '', origin: center, toLocal: toWorld.clone().transpose(), toWorld, radius: 0, radii, start: new Vector3(), end: new Vector3(),
         radiusStart: 0, radiusEnd: 0, squash: new Vector3(1, 1, 1), smallestSquash: 1, boundCenter: center, boundRadius: radii.length(), color,
       };
     });
@@ -237,7 +239,7 @@ function groupOf(rig: Rig, pose: Pose): Group {
 
     for (const shape of bone.shapes) {
       const blank: Primitive = {
-        kind: 'sphere', bone: bone.name, origin: position.clone(), toLocal, toWorld, radius: 0, radii: new Vector3(1, 1, 1), start: new Vector3(), end: new Vector3(),
+        kind: 'sphere', shape: 'box', bone: bone.name, origin: position.clone(), toLocal, toWorld, radius: 0, radii: new Vector3(1, 1, 1), start: new Vector3(), end: new Vector3(),
         radiusStart: 0, radiusEnd: 0, squash: new Vector3(1, 1, 1), smallestSquash: 1, boundCenter: new Vector3(), boundRadius: 0, color: base,
       };
       if (shape.kind === 'ball') {
@@ -321,24 +323,10 @@ function intersect(primitive: Primitive, origin: Vector3, direction: Vector3, ra
   const localOrigin = origin.clone().sub(primitive.origin).applyMatrix3(primitive.toLocal);
   const localDirection = direction.clone().applyMatrix3(primitive.toLocal);
 
-  if (primitive.kind === 'box') {
-    let enter = -Infinity;
-    let exit = Infinity;
-    for (let axis = 0; axis < 3; axis++) {
-      const start = localOrigin.getComponent(axis);
-      const step = localDirection.getComponent(axis);
-      const half = primitive.radii.getComponent(axis);
-      if (Math.abs(step) < 1e-12) {
-        if (Math.abs(start) > half) return null;
-        continue;
-      }
-      const near = (-half - start) / step;
-      const far = (half - start) / step;
-      enter = Math.max(enter, Math.min(near, far));
-      exit = Math.min(exit, Math.max(near, far));
-    }
-    if (enter > exit) return null;
-    return enter > minimum ? enter : exit > minimum ? exit : null;
+  if (primitive.kind === 'solid') {
+    const hit = solidHit(primitive, localOrigin, localDirection);
+    if (!hit) return null;
+    return hit.enter > minimum ? hit.enter : hit.exit > minimum ? hit.exit : null;
   }
 
   if (primitive.kind === 'ellipsoid') {
@@ -371,10 +359,8 @@ function normalAt(primitive: Primitive, point: Vector3): Vector3 {
   if (primitive.kind === 'sphere') return point.clone().sub(primitive.origin).normalize();
   const local = point.clone().sub(primitive.origin).applyMatrix3(primitive.toLocal);
   if (primitive.kind === 'ellipsoid') return local.divide(primitive.radii).divide(primitive.radii).applyMatrix3(primitive.toWorld).normalize();
-  if (primitive.kind === 'box') {
-    const scaled = local.clone().divide(primitive.radii);
-    const axis = Math.abs(scaled.x) >= Math.abs(scaled.y) && Math.abs(scaled.x) >= Math.abs(scaled.z) ? 0 : Math.abs(scaled.y) >= Math.abs(scaled.z) ? 1 : 2;
-    return new Vector3().setComponent(axis, Math.sign(scaled.getComponent(axis))).applyMatrix3(primitive.toWorld);
+  if (primitive.kind === 'solid') {
+    return solidNormal(primitive, local).applyMatrix3(primitive.toWorld).normalize();
   }
 
   const unsquashed = local.sub(primitive.start).divide(primitive.squash).add(primitive.start);
@@ -386,6 +372,94 @@ function normalAt(primitive: Primitive, point: Vector3): Vector3 {
     gradient.setComponent(axis, roundConeDistance(plus, primitive) - roundConeDistance(minus, primitive));
   }
   return gradient.divide(primitive.squash).applyMatrix3(primitive.toWorld).normalize();
+}
+
+// A ray through a prop solid, in the solid's own frame: the [enter, exit] range where it is inside every plane and the quadric.
+// The box is scaled to −1…1, which keeps the ray's distances the same as long as its direction is scaled too.
+function solidHit(primitive: Primitive, localOrigin: Vector3, localDirection: Vector3): { enter: number; exit: number } | null {
+  const solid = SHAPE_SOLIDS[primitive.shape];
+  const origin = localOrigin.clone().divide(primitive.radii);
+  const direction = localDirection.clone().divide(primitive.radii);
+  let enter = -Infinity;
+  let exit = Infinity;
+  for (const [normalX, normalY, normalZ, offset] of solid.planes) {
+    const start = normalX * origin.x + normalY * origin.y + normalZ * origin.z - offset;
+    const step = normalX * direction.x + normalY * direction.y + normalZ * direction.z;
+    if (Math.abs(step) < 1e-12) {
+      if (start > 0) return null;
+      continue;
+    }
+    const crossing = -start / step;
+    if (step < 0) enter = Math.max(enter, crossing);
+    else exit = Math.min(exit, crossing);
+    if (enter > exit) return null;
+  }
+  if (!solid.quadric) return { enter, exit };
+
+  const { scale, center, constant } = solid.quadric;
+  let a = 0;
+  let b = 0;
+  let c = constant;
+  for (let axis = 0; axis < 3; axis++) {
+    const from = origin.getComponent(axis) - center[axis];
+    const step = direction.getComponent(axis);
+    a += scale[axis] * step * step;
+    b += 2 * scale[axis] * step * from;
+    c += scale[axis] * from * from;
+  }
+  if (Math.abs(a) < 1e-12) {
+    // Straight along a cylinder's axis: a line, inside or outside all the way (or past a single crossing for a cone).
+    if (Math.abs(b) < 1e-12) return c <= 0 ? { enter, exit } : null;
+    const crossing = -c / b;
+    if (b > 0) exit = Math.min(exit, crossing);
+    else enter = Math.max(enter, crossing);
+    return enter <= exit ? { enter, exit } : null;
+  }
+  const discriminant = b * b - 4 * a * c;
+  if (discriminant < 0) return a > 0 ? null : { enter, exit };
+  const root = Math.sqrt(discriminant);
+  const first = (-b - root) / (2 * a);
+  const second = (-b + root) / (2 * a);
+  if (a > 0) {
+    enter = Math.max(enter, first);
+    exit = Math.min(exit, second);
+    return enter <= exit ? { enter, exit } : null;
+  }
+  // A cone's double cone: inside before the later root or after the earlier one; the planes keep only one nappe.
+  const low = Math.min(first, second);
+  const high = Math.max(first, second);
+  if (Math.min(exit, low) >= enter) return { enter, exit: Math.min(exit, low) };
+  if (exit >= Math.max(enter, high)) return { enter: Math.max(enter, high), exit };
+  return null;
+}
+
+// The outward normal of a prop solid at a point on it (own frame): the face, plane or curved side, the point sits on.
+function solidNormal(primitive: Primitive, local: Vector3): Vector3 {
+  const solid = SHAPE_SOLIDS[primitive.shape];
+  const point = local.clone().divide(primitive.radii);
+  let best = new Vector3(0, 1, 0);
+  let closest = Infinity;
+  for (const [normalX, normalY, normalZ, offset] of solid.planes) {
+    const length = Math.hypot(normalX, normalY, normalZ);
+    const gap = Math.abs(normalX * point.x + normalY * point.y + normalZ * point.z - offset) / length;
+    if (gap >= closest) continue;
+    closest = gap;
+    best = new Vector3(normalX, normalY, normalZ);
+  }
+  if (solid.quadric) {
+    const { scale, center, constant } = solid.quadric;
+    const gradient = new Vector3();
+    let value = constant;
+    for (let axis = 0; axis < 3; axis++) {
+      const from = point.getComponent(axis) - center[axis];
+      value += scale[axis] * from * from;
+      gradient.setComponent(axis, 2 * scale[axis] * from);
+    }
+    const length = gradient.length();
+    if (length > 1e-9 && Math.abs(value) / length < closest) best = gradient;
+  }
+  // A normal in the scaled frame goes back with the inverse scale.
+  return best.divide(primitive.radii);
 }
 
 // Distance to a cone with rounded ends (radius `radiusStart` at start, `radiusEnd` at end), after Inigo Quilez.

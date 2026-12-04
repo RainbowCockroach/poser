@@ -1,9 +1,9 @@
 /*
- * Props: plain furniture to sit on, lean on or stand on (chair, stool, box, step, wall, table).
- * Each prop is a few boxes, so the app draws them, the CLI render traces them, and "Drop to floor"
- * lands a character on their tops with the same shapes. Size is width × height × depth in meters;
- * for a chair or stool the height is the seat. A prop at rest faces +Z like a character, so a chair's
- * back is on its −Z side and a character facing +Z sits on it.
+ * Props: basic shapes (cube, cylinder, sphere, cone, pyramid, triangle, ramp, dome) to build furniture from.
+ * Each prop is one solid filling its box, so the app draws it, the CLI render traces it, and "Drop to floor" lands a
+ * character on its top with the same shape. Size is width × height × depth in meters. A prop at rest faces +Z like a
+ * character, so a ramp's high end is on its −Z side. Files with a kind this doesn't know (the old chair, wall, …)
+ * open it as a cube of the same size.
  * Run the checks: npm test
  */
 
@@ -13,7 +13,7 @@ import type { Vec3 } from './rig.ts';
 // #endregion
 
 // #region Types and config
-export type PropKind = 'chair' | 'stool' | 'box' | 'step' | 'wall' | 'table';
+export type PropKind = 'box' | 'cylinder' | 'sphere' | 'cone' | 'pyramid' | 'prism' | 'ramp' | 'dome';
 
 export interface SceneProp {
   kind: PropKind;
@@ -28,22 +28,42 @@ export interface PropBox {
   center: Vec3;
   halfSize: Vec3;
   turnDegrees: number;
+  shape: PropKind;
+}
+
+// A solid in its box scaled to −1…1 on every axis: inside every plane (normal · point ≤ offset) and, when it has one,
+// inside the quadric Σ scale·(point − center)² + constant ≤ 0 (a sphere, a cylinder's side, a cone's side).
+export interface ShapeSolid {
+  planes: [number, number, number, number][];
+  quadric?: { scale: Vec3; center: Vec3; constant: number };
 }
 
 export const PROP_KINDS: Record<PropKind, { label: string; size: Vec3; color: string }> = {
-  chair: { label: 'Chair', size: [0.45, 0.45, 0.45], color: '#b9a58c' },
-  stool: { label: 'Stool', size: [0.35, 0.65, 0.35], color: '#b9a58c' },
-  box: { label: 'Box', size: [0.5, 0.5, 0.5], color: '#c9b79c' },
-  step: { label: 'Step', size: [0.8, 0.2, 0.4], color: '#c3c7d1' },
-  wall: { label: 'Wall', size: [2, 2.4, 0.12], color: '#d9d6cf' },
-  table: { label: 'Table', size: [1.2, 0.75, 0.7], color: '#b9a58c' },
+  box: { label: 'Cube', size: [0.5, 0.5, 0.5], color: '#c9b79c' },
+  cylinder: { label: 'Cylinder', size: [0.5, 0.5, 0.5], color: '#c9b79c' },
+  sphere: { label: 'Sphere', size: [0.5, 0.5, 0.5], color: '#c9b79c' },
+  cone: { label: 'Cone', size: [0.5, 0.6, 0.5], color: '#c9b79c' },
+  pyramid: { label: 'Pyramid', size: [0.5, 0.5, 0.5], color: '#c9b79c' },
+  prism: { label: 'Triangle', size: [0.5, 0.45, 0.5], color: '#c9b79c' },
+  ramp: { label: 'Ramp', size: [0.5, 0.4, 0.8], color: '#c9b79c' },
+  dome: { label: 'Dome', size: [0.5, 0.25, 0.5], color: '#c9b79c' },
+};
+
+const BOX_PLANES: ShapeSolid['planes'] = [[1, 0, 0, 1], [-1, 0, 0, 1], [0, 1, 0, 1], [0, -1, 0, 1], [0, 0, 1, 1], [0, 0, -1, 1]];
+// Slanted sides: |x| ≤ (1 − y) / 2 is x + y/2 ≤ 1/2.
+export const SHAPE_SOLIDS: Record<PropKind, ShapeSolid> = {
+  box: { planes: BOX_PLANES },
+  cylinder: { planes: BOX_PLANES, quadric: { scale: [1, 0, 1], center: [0, 0, 0], constant: -1 } },
+  sphere: { planes: BOX_PLANES, quadric: { scale: [1, 1, 1], center: [0, 0, 0], constant: -1 } },
+  cone: { planes: BOX_PLANES, quadric: { scale: [1, -0.25, 1], center: [0, 1, 0], constant: 0 } },
+  pyramid: { planes: [...BOX_PLANES, [1, 0.5, 0, 0.5], [-1, 0.5, 0, 0.5], [0, 0.5, 1, 0.5], [0, 0.5, -1, 0.5]] },
+  prism: { planes: [...BOX_PLANES, [1, 0.5, 0, 0.5], [-1, 0.5, 0, 0.5]] },
+  ramp: { planes: [...BOX_PLANES, [0, 1, 1, 0]] },
+  dome: { planes: BOX_PLANES, quadric: { scale: [1, 0.25, 1], center: [0, -1, 0], constant: -1 } },
 };
 
 export const MIN_PROP_SIZE = 0.05;
 export const MAX_PROP_SIZE = 5;
-const SLAB = 0.04;
-const LEG = 0.04;
-const CHAIR_BACK_HEIGHT = 0.45;
 // #endregion
 
 // #region Main flow
@@ -67,33 +87,25 @@ export function normalizeProp(data: Partial<SceneProp>): SceneProp {
   };
 }
 
-// The boxes a prop is made of, in the world.
+// The solid a prop is, in the world. A list, so code that lands on or draws props can take any number of them.
 export function propBoxes(prop: SceneProp): PropBox[] {
   const [width, height, depth] = prop.size;
-  const local: { center: Vec3; halfSize: Vec3 }[] = [];
+  const center = new Vector3(...prop.position).add(new Vector3(0, height / 2, 0));
+  return [{ center: center.toArray() as Vec3, halfSize: [width / 2, height / 2, depth / 2], turnDegrees: prop.turn, shape: prop.kind }];
+}
 
-  if (prop.kind === 'chair' || prop.kind === 'stool' || prop.kind === 'table') {
-    const slab = Math.min(SLAB, height / 2);
-    local.push({ center: [0, height - slab / 2, 0], halfSize: [width / 2, slab / 2, depth / 2] });
-    const legWidth = Math.min(LEG, width / 3);
-    const legDepth = Math.min(LEG, depth / 3);
-    const legHeight = height - slab;
-    const inset = Math.max(legWidth, legDepth) / 2 + 0.01;
-    for (const x of [-1, 1]) {
-      for (const z of [-1, 1]) local.push({ center: [x * (width / 2 - inset), legHeight / 2, z * (depth / 2 - inset)], halfSize: [legWidth / 2, legHeight / 2, legDepth / 2] });
-    }
-    if (prop.kind === 'chair') {
-      const backDepth = Math.min(SLAB, depth / 4);
-      local.push({ center: [0, height + CHAIR_BACK_HEIGHT / 2, -depth / 2 + backDepth / 2], halfSize: [width / 2, CHAIR_BACK_HEIGHT / 2, backDepth / 2] });
-    }
-  } else {
-    local.push({ center: [0, height / 2, 0], halfSize: [width / 2, height / 2, depth / 2] });
-  }
-
-  const turn = (prop.turn * Math.PI) / 180;
-  return local.map(({ center, halfSize }) => {
-    const rotated = new Vector3(...center).applyAxisAngle(new Vector3(0, 1, 0), turn).add(new Vector3(...prop.position));
-    return { center: rotated.toArray() as Vec3, halfSize, turnDegrees: prop.turn };
-  });
+// The top of a solid above a point of its footprint, both in the −1…1 box (x, z in; y out), or null off the footprint.
+export function shapeTopAt(shape: PropKind, x: number, z: number): number | null {
+  if (Math.abs(x) > 1 || Math.abs(z) > 1) return null;
+  const round = x * x + z * z;
+  if (shape === 'box') return 1;
+  if (shape === 'ramp') return -z;
+  if (shape === 'prism') return 1 - 2 * Math.abs(x);
+  if (shape === 'pyramid') return 1 - 2 * Math.max(Math.abs(x), Math.abs(z));
+  if (round > 1) return null;
+  if (shape === 'cylinder') return 1;
+  if (shape === 'cone') return 1 - 2 * Math.sqrt(round);
+  if (shape === 'sphere') return Math.sqrt(1 - round);
+  return -1 + 2 * Math.sqrt(1 - round);
 }
 // #endregion

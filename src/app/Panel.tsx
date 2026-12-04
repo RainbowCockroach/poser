@@ -444,11 +444,10 @@ export function Panel(props: PanelProps) {
   // The card's top edge takes the selected character's or prop's color, to tell at a glance whose card this is.
   const cardColor = isCharacterMode ? selected?.profile.color : mode === 'prop' ? selectedProp?.color : undefined;
 
-  // Seats and steps go right under the selected character (a sitting pose then lands on them), a wall behind it, a table in front.
+  // A new shape goes in front of the selected character, where it is easy to see and grab.
   const addProp = (kind: PropKind) => {
     const [x, , z] = selected?.pose.position ?? [0, 0, 0];
-    const offset = kind === 'wall' ? -0.5 : kind === 'table' ? 0.6 : 0;
-    const added = { ...newProp(kind, [x, 0, z + offset]), color: randomObjectColor(), id: newPropId() };
+    const added = { ...newProp(kind, [x, 0, z + 0.6]), color: randomObjectColor(), id: newPropId() };
     props.onChangeProps((list) => [...list, added], 'props:add');
     props.onSelectObject({ kind: 'prop', id: added.id });
   };
@@ -987,7 +986,7 @@ function LibraryCard({ selected, onUpdateCharacter, myPoses, onApplyPose, onSave
 function PropCard({ prop, onChangeProps, onToggleLock, onRemoveObject }: PanelProps & { prop: PropEntry }) {
   const updateProp = (change: Partial<PropEntry>) =>
     onChangeProps((list) => list.map((entry) => (entry.id === prop.id ? { ...entry, ...change } : entry)), `prop:${prop.id}:${Object.keys(change).join()}`);
-  const sizeLabels = prop.kind === 'chair' || prop.kind === 'stool' ? ['Width', 'Seat height', 'Depth'] : ['Width', 'Height', 'Depth'];
+  const sizeLabels = ['Width', 'Height', 'Depth'];
 
   return (
     <>
@@ -1158,7 +1157,7 @@ function LightCard({ light, onChangeLights, onToggleLock, onRemoveObject, onShow
 function SceneCard({ background, selected, onChangeLights, onChangeBackground, onSelectObject }: PanelProps) {
   return (
     <>
-      <p className="hint">Everything in the scene is in the list. "+ Add" adds characters, furniture and lights.</p>
+      <p className="hint">Everything in the scene is in the list. "+ Add" adds characters, shapes and lights.</p>
       <h3>Lighting</h3>
       <p className="hint">A preset replaces all lights.</p>
       <div className="tiles">

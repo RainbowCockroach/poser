@@ -14,7 +14,7 @@
 import { Vector3 } from 'three';
 import { CONTROL_FOR_BONE, CONTROLS, forwardKinematics, solvePose, type Pose } from './pose.ts';
 import type { Rig, Shape, Vec3 } from './rig.ts';
-import type { PropBox } from './props.ts';
+import { shapeTopAt, type PropBox } from './props.ts';
 // #endregion
 
 // #region Types
@@ -191,10 +191,12 @@ export function dropToFloor(rig: Rig, pose: Pose, props: PropBox[] = []): Pose {
         point.applyQuaternion(quaternion).add(position);
         let ground = 0;
         for (const box of props) {
-          const top = box.center[1] + box.halfSize[1];
-          if (point.y < top - LAND_ON_PROP_METERS || top <= ground) continue;
           const local = point.clone().sub(new Vector3(...box.center)).applyAxisAngle(up, (-box.turnDegrees * Math.PI) / 180);
-          if (Math.abs(local.x) <= box.halfSize[0] && Math.abs(local.z) <= box.halfSize[2]) ground = top;
+          const unitTop = shapeTopAt(box.shape, local.x / box.halfSize[0], local.z / box.halfSize[2]);
+          if (unitTop === null) continue;
+          const top = box.center[1] + unitTop * box.halfSize[1];
+          if (point.y < top - LAND_ON_PROP_METERS || top <= ground) continue;
+          ground = top;
         }
         lowest = Math.min(lowest, point.y - ground);
       }
