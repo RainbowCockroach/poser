@@ -82,8 +82,8 @@ const ARGUMENT_HELP: Record<string, string> = {
   kind: `prop: ${Object.keys(PROP_KINDS).join(', ')}`,
   x: 'left/right position on the floor in meters (default 0)',
   z: 'back/front position on the floor in meters (default 0.8, in front of a character at the middle)',
-  turn: 'turn in degrees, positive toward the left (default 0: a chair\'s seat faces +Z)',
-  size: 'width,height,depth in meters (chair and stool: height is the seat); default depends on the kind',
+  turn: 'turn in degrees, positive toward the left (default 0: a ramp rises toward -Z)',
+  size: 'width,height,depth in meters, the box the shape fills; default depends on the kind',
 };
 // #endregion
 
@@ -283,7 +283,7 @@ const COMMANDS: Record<string, Command> = {
   },
 
   prop: {
-    summary: 'Add a prop (chair, stool, box, step, wall, table) to the scene. Edits the scene file.',
+    summary: 'Add a prop, a basic shape (box, cylinder, sphere, cone, pyramid, prism, ramp, dome), to the scene. Edits the scene file.',
     positional: ['scene', 'kind'],
     options: { x: 'number', z: 'number', turn: 'number', size: 'string', out: 'string' },
     run: (args) => {

@@ -31,7 +31,7 @@ describe('render', () => {
   });
 
   it('draws a prop, framed in the picture, in its own color', () => {
-    const wall = { ...newProp('wall'), color: '#ff0000' };
+    const wall = { ...newProp('box'), size: [2, 2.4, 0.12] as [number, number, number], color: '#ff0000' };
     const image = renderScene({ characters: [], props: [wall], lights: DEFAULT_LIGHTS, background: '#eef0f5' }, { width: 40, height: 30, view: 'front', supersample: 1 });
     const [red, green, blue] = image.rgba.slice((15 * 40 + 20) * 4, (15 * 40 + 20) * 4 + 3);
     expect(red).toBeGreaterThan(green + 80);

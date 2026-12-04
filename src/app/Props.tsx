@@ -1,5 +1,5 @@
 /*
- * Props on the stage: each prop is drawn from the same boxes the core uses (core/props.ts), casts and
+ * Props on the stage: each prop is drawn from the same solids the core uses (core/props.ts), casts and
  * takes shadows, and can be picked and dragged over the floor with a mouse or one finger.
  * A press that doesn't move is a tap: it only selects the prop. The selected one gets the move handle
  * (MoveHandle.tsx) to lift and turn it too.
@@ -7,9 +7,9 @@
 
 // #region Setup
 import { useThree } from '@react-three/fiber';
-import { Plane, Raycaster, Vector2, Vector3 } from 'three';
+import { BoxGeometry, BufferGeometry, ConeGeometry, CylinderGeometry, ExtrudeGeometry, LatheGeometry, Plane, Raycaster, Shape, SphereGeometry, Vector2, Vector3 } from 'three';
 import type { ThreeEvent } from '@react-three/fiber';
-import { propBoxes, type SceneProp } from '../core/props';
+import { propBoxes, type PropKind, type SceneProp } from '../core/props';
 import type { Vec3 } from '../core/rig';
 import { toSourcePointer } from './fisheyeView';
 import { MoveHandle, steadyMove } from './MoveHandle';
@@ -35,6 +35,26 @@ interface PropMeshesProps {
 const DRAG_START_PIXELS = 5;
 const SELECTED_GLOW = '#3d4fd6';
 const HANDLE_MARGIN_METERS = 0.12;
+const ROUND_SEGMENTS = 48;
+
+// Every shape fills the box −1…1 (core/props.ts SHAPE_SOLIDS), and each mesh is scaled to its prop's half-size.
+const triangle = new Shape().moveTo(-1, -1).lineTo(1, -1).lineTo(0, 1).closePath();
+// The ramp's profile is drawn sideways (x here becomes z) and swept along x, high end at the back.
+const rampProfile = new Shape().moveTo(1, -1).lineTo(-1, -1).lineTo(-1, 1).closePath();
+const domeProfile = [new Vector2(0, -1), ...Array.from({ length: ROUND_SEGMENTS / 2 + 1 }, (_, index) => {
+  const angle = (index / (ROUND_SEGMENTS / 2)) * (Math.PI / 2);
+  return new Vector2(Math.max(1e-4, Math.cos(angle)), -1 + 2 * Math.sin(angle));
+})];
+const SHAPE_GEOMETRIES: Record<PropKind, BufferGeometry> = {
+  box: new BoxGeometry(2, 2, 2),
+  cylinder: new CylinderGeometry(1, 1, 2, ROUND_SEGMENTS),
+  sphere: new SphereGeometry(1, ROUND_SEGMENTS, ROUND_SEGMENTS / 2),
+  cone: new ConeGeometry(1, 2, ROUND_SEGMENTS),
+  pyramid: new ConeGeometry(Math.SQRT2, 2, 4, 1).rotateY(Math.PI / 4),
+  prism: new ExtrudeGeometry(triangle, { depth: 2, bevelEnabled: false }).translate(0, 0, -1),
+  ramp: new ExtrudeGeometry(rampProfile, { depth: 2, bevelEnabled: false }).translate(0, 0, -1).rotateY(-Math.PI / 2),
+  dome: new LatheGeometry(domeProfile, ROUND_SEGMENTS),
+};
 // #endregion
 
 // #region Main flow
@@ -94,8 +114,7 @@ export function PropMeshes({ props, selectedPropId, isExporting, onSelect, onMov
           <group key={prop.id}>
             <group onPointerDown={(event) => startDrag(prop, event)}>
               {propBoxes(prop).map((box, index) => (
-                <mesh key={index} position={box.center} rotation={[0, (box.turnDegrees * Math.PI) / 180, 0]} castShadow receiveShadow>
-                  <boxGeometry args={[box.halfSize[0] * 2, box.halfSize[1] * 2, box.halfSize[2] * 2]} />
+                <mesh key={index} geometry={SHAPE_GEOMETRIES[box.shape]} position={box.center} rotation={[0, (box.turnDegrees * Math.PI) / 180, 0]} scale={box.halfSize} castShadow receiveShadow>
                   <meshStandardMaterial color={prop.color} roughness={0.85} emissive={isSelected ? SELECTED_GLOW : '#000000'} emissiveIntensity={isSelected ? 0.12 : 0} />
                 </mesh>
               ))}

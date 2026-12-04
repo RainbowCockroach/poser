@@ -54,7 +54,7 @@ npm run poser -- help   # CLI for agents: render, touch, check, pose (see AGENTS
   100° to a strong 160° corner to corner. Saved images and CLI renders (`render --fisheye`, `--fisheye-angle 120`,
   `camera --fisheye`) keep it.
 - Touch: put a hand on a knee or a foot (the body bends over if it has to), a chest on someone's back; "Fix overlaps" pulls limbs out of bodies.
-- Props: chair, stool, box, step, wall and table; drag them around, sit or stand on them.
+- Props: basic shapes (cube, cylinder, sphere, cone, pyramid, triangle, ramp, dome) to build furniture from; drag, stretch and stack them, sit or stand on them.
 - Camera: pick a lens (wide 24 mm to portrait 85 mm; the characters keep their size) and save views to come back to.
 - Lights: presets or your own sun, spot, lamp and ambient lights with shadows; saved in the scene.
 - Export > Image: PNG of the current view, up to 4× sharper, optionally with a transparent background.
