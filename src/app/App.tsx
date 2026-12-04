@@ -1178,7 +1178,7 @@ function Stage(props: StageProps) {
   const getThree = useThree((state) => state.get);
   const liveCamera = () => {
     const { camera: current, controls } = getThree();
-    const orbit = controls as unknown as { target: Vector3; update: () => void; enableDamping: boolean } | null;
+    const orbit = controls as unknown as { target: Vector3; update: () => void } | null;
     return current instanceof ThreePerspectiveCamera && orbit ? { camera: current, controls: orbit } : null;
   };
   const lastLensMm = useRef(props.lensMm);
@@ -1321,13 +1321,9 @@ function Stage(props: StageProps) {
   useEffect(() => {
     const live = liveCamera();
     if (!props.cameraJump || !live) return;
-    // A spin the user just flicked keeps going (damping) and would carry the camera off the saved view; one undamped update stops it.
-    live.controls.enableDamping = false;
-    live.controls.update();
     live.camera.position.set(...props.cameraJump.position);
     live.controls.target.set(...props.cameraJump.target);
     live.controls.update();
-    live.controls.enableDamping = true;
     props.onCameraJumped();
     reportCamera();
   }, [props.cameraJump, camera]);
@@ -1378,7 +1374,7 @@ function Stage(props: StageProps) {
       ) : (
         <PerspectiveCamera key={props.sceneVersion} makeDefault position={[0.6, 1.5, startDistance]} fov={fisheyeView.isOn ? sourceFieldOfViewDegrees() : fieldOfViewDegrees(props.lensMm)} />
       )}
-      <OrbitControls key={isFrontView ? `front-${focusX}` : `free-${props.sceneVersion}`} target={[isFrontView ? focusX : 0, isFrontView ? focusHeight / 2 : 1, 0]} enableRotate={!isFrontView} mouseButtons={{ LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.ROTATE, RIGHT: MOUSE.PAN }} zoomToCursor makeDefault onChange={reportCamera} />
+      <OrbitControls key={isFrontView ? `front-${focusX}` : `free-${props.sceneVersion}`} target={[isFrontView ? focusX : 0, isFrontView ? focusHeight / 2 : 1, 0]} enableRotate={!isFrontView} mouseButtons={{ LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.ROTATE, RIGHT: MOUSE.PAN }} zoomToCursor enableDamping={false} makeDefault onChange={reportCamera} />
 
       <SceneLights lights={lights} selectedLightId={props.selectedLightId} isShowingMarkers={!isExporting} onSelect={props.onSelectLight} onMove={props.onMoveLight} />
 
