@@ -11,7 +11,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
 import { THUMBNAIL_PIXELS, useThumbnail } from './Thumbnail';
 import { PROP_KINDS, type PropKind } from '../core/props';
-import { DEFAULT_LIGHTS, type LightKind } from '../core/lights';
+import { DEFAULT_LIGHTS, LIGHT_KINDS, type LightKind } from '../core/lights';
 import { DEFAULT_PROFILE, type CharacterProfile } from '../core/rig';
 import { randomObjectColor } from './App';
 // #endregion
@@ -37,12 +37,6 @@ interface AddItem {
 type AddEntry = AddFolder | AddItem;
 
 const BASIC_SHAPES: PropKind[] = ['box', 'cylinder', 'sphere', 'cone', 'pyramid', 'prism', 'ramp', 'dome'];
-const LIGHTS: { kind: LightKind; label: string }[] = [
-  { kind: 'sun', label: 'Sun' },
-  { kind: 'spot', label: 'Spot' },
-  { kind: 'point', label: 'Lamp' },
-  { kind: 'ambient', label: 'Ambient' },
-];
 const THUMBNAIL_BACKGROUND = '#eef0f5';
 
 // Drawn on a 48-unit grid as seen from the front right and above; the face classes shade them in styles.css.
@@ -103,13 +97,13 @@ const PICTURES: Record<string, ReactNode> = {
       <path className="face-right" d="M17 6h14l-3 11H20Z" />
     </>
   ),
-  point: (
+  lamp: (
     <>
       <path className="face-light" d="M24 7a12 12 0 0 0-7 21.7V33h14v-4.3A12 12 0 0 0 24 7Z" />
       <path className="face-right" d="M18 33h12v4a3 3 0 0 1-3 3h-6a3 3 0 0 1-3-3Z" />
     </>
   ),
-  ambient: (
+  sky: (
     <>
       <path className="face-light" d="M8 26a16 16 0 0 1 32 0Z" />
       <path className="face-left" d="M8 26h32a16 16 0 0 1-32 0Z" />
@@ -179,7 +173,7 @@ export function AddMenu({ myCharacters, onAddCharacter, onForgetCharacter, onAdd
         id: 'lights',
         label: 'Lights',
         picture: <ShapePicture name="sun" />,
-        entries: LIGHTS.map(({ kind, label }): AddItem => ({ kind: 'item', id: kind, label, picture: <ShapePicture name={kind} />, onAdd: () => onAddLight(kind) })),
+        entries: LIGHT_KINDS.map(({ kind, label }): AddItem => ({ kind: 'item', id: kind, label, picture: <ShapePicture name={kind} />, onAdd: () => onAddLight(kind) })),
       },
     ],
   };

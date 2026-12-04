@@ -29,7 +29,7 @@ import { dropToFloor, type Pin } from '../core/reach';
 import { BODY_PARTS, findOverlaps, separate, type TouchSide } from '../core/body';
 import { touchOffThread } from './touchOffThread';
 import type { Object3D, Vector3 as ThreeVector3 } from 'three';
-import { DEFAULT_LIGHTS, normalizeLight, type SceneLight } from '../core/lights';
+import { DEFAULT_LIGHTS, floorHit, lightDirection, lightForFile, normalizeLight, type SceneLight } from '../core/lights';
 import { partOfBone, pinOfBone, useDragPosing, type TouchTarget } from './useDragPosing';
 import { holdHands } from '../core/holding';
 import { Handles } from './Handles';
@@ -74,7 +74,7 @@ export interface SceneFile {
   format: 'poser.scene/1';
   characters: { profile: CharacterProfile; pose: Pose; locked?: boolean; hidden?: boolean }[];
   props?: (SceneProp & { locked?: boolean; hidden?: boolean })[];
-  lights?: (SceneLight & { locked?: boolean; hidden?: boolean })[];
+  lights?: (Partial<SceneLight> & { locked?: boolean; hidden?: boolean })[];
   background?: string;
   camera?: CameraView;
   views?: CameraView[];
@@ -161,6 +161,8 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(() => characters[0]?.id ?? null);
   const [selectedControl, setSelectedControl] = useState<string | null>(null);
   const [selectedLightId, setSelectedLightId] = useState<string | null>(null);
+  // "Point at…" on a light's card: the next press on the stage turns this light toward it.
+  const [aimingLightId, setAimingLightId] = useState<string | null>(null);
   const [selectedPropId, setSelectedPropId] = useState<string | null>(null);
   const [isFrontView, setIsFrontView] = useState(false);
   // Pinned hands and feet per character; part of the editing, not of the scene file.
@@ -480,6 +482,7 @@ export function App() {
 
   const selectObject = (object: ObjectRef) => {
     setTouchPick(null);
+    if (object.kind !== 'light' || object.id !== aimingLightId) setAimingLightId(null);
     if (object.kind === 'character') {
       setSelectedId(object.id);
       setSelectedControl(null);
@@ -563,7 +566,11 @@ export function App() {
       return frame(corners);
     }
     const light = object.kind === 'light' ? lights.find((entry) => entry.id === object.id) : undefined;
-    if (light && light.kind !== 'ambient') return frame([new Vector3(...light.position), new Vector3(...light.target)]);
+    if (light && light.kind === 'lamp') return frame([new Vector3(...light.position)]);
+    if (light && light.kind !== 'sky') {
+      const lit = floorHit(light) ?? new Vector3(...light.position).addScaledVector(new Vector3(...lightDirection(light)), 2).toArray();
+      return frame([new Vector3(...light.position), new Vector3(...lit)]);
+    }
     frameAll();
   };
 
@@ -797,6 +804,9 @@ export function App() {
             onSelectProp={(id) => selectObject({ kind: 'prop', id })}
             onSelectLight={(id) => selectObject({ kind: 'light', id })}
             onMoveLight={(id, position, gestureKey) => changeScene((state) => ({ ...state, lights: state.lights.map((light) => (light.id === id ? { ...light, position } : light)) }), gestureKey)}
+            onAimLight={(id, aim, gestureKey) => changeScene((state) => ({ ...state, lights: state.lights.map((light) => (light.id === id ? { ...light, ...aim } : light)) }), gestureKey)}
+            aimingLightId={aimingLightId}
+            onStopAimingLight={() => setAimingLightId(null)}
             onMoveProp={(id, position, gestureKey) => changeScene((state) => ({ ...state, sceneProps: state.sceneProps.map((prop) => (prop.id === id ? { ...prop, position } : prop)) }), gestureKey)}
             onTurnProp={(id, turn, gestureKey) => changeScene((state) => ({ ...state, sceneProps: state.sceneProps.map((prop) => (prop.id === id ? { ...prop, turn } : prop)) }), gestureKey)}
             highlightedBones={isCleanView ? [] : highlightedBones}
@@ -1008,6 +1018,8 @@ export function App() {
           const light = lights.find((entry) => entry.id === id);
           if (light) frame([...characters.flatMap((character) => bonePoints(character)), new Vector3(...light.position)]);
         }}
+        aimingLightId={aimingLightId}
+        onStartAimingLight={(id) => setAimingLightId(aimingLightId === id ? null : id)}
         onChangeProps={(update, key) => changeScene((state) => ({ ...state, sceneProps: update(state.sceneProps) }), key)}
         mode={mode}
         onChangeMode={setMode}
@@ -1096,6 +1108,9 @@ interface StageProps {
   onSelectProp: (id: string) => void;
   onSelectLight: (id: string) => void;
   onMoveLight: (id: string, position: Vec3, gestureKey: string) => void;
+  onAimLight: (id: string, aim: { turn: number; tilt: number }, gestureKey: string) => void;
+  aimingLightId: string | null;
+  onStopAimingLight: () => void;
   onMoveProp: (id: string, position: Vec3, gestureKey: string) => void;
   onTurnProp: (id: string, turn: number, gestureKey: string) => void;
   highlightedBones: string[];
@@ -1376,7 +1391,16 @@ function Stage(props: StageProps) {
       )}
       <OrbitControls key={isFrontView ? `front-${focusX}` : `free-${props.sceneVersion}`} target={[isFrontView ? focusX : 0, isFrontView ? focusHeight / 2 : 1, 0]} enableRotate={!isFrontView} mouseButtons={{ LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.ROTATE, RIGHT: MOUSE.PAN }} zoomToCursor enableDamping={false} makeDefault onChange={reportCamera} />
 
-      <SceneLights lights={lights} selectedLightId={props.selectedLightId} isShowingMarkers={!isExporting} onSelect={props.onSelectLight} onMove={props.onMoveLight} />
+      <SceneLights
+        lights={lights}
+        selectedLightId={props.selectedLightId}
+        isShowingMarkers={!isExporting}
+        aimingLightId={props.aimingLightId}
+        onSelect={props.onSelectLight}
+        onMove={props.onMoveLight}
+        onAim={props.onAimLight}
+        onStopAiming={props.onStopAimingLight}
+      />
 
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[40, 40]} />
@@ -1511,7 +1535,7 @@ export function sceneFromFile(file: SceneFile): { scene: SceneState; camera?: Ca
   const scene: SceneState = {
     characters: file.characters.map((entry) => ({ id: newCharacterId(), profile: normalizeProfile(entry.profile), pose: entry.pose ?? {}, isLocked: entry.locked === true, isHidden: entry.hidden === true })),
     sceneProps: (Array.isArray(file.props) ? file.props.filter((prop) => typeof prop === 'object' && prop) : []).map((prop) => ({ ...normalizeProp(prop), id: newPropId(), isLocked: prop.locked === true, isHidden: prop.hidden === true })),
-    // Scenes saved before lights existed get the default lights.
+    // A scene without a lights list gets the default daylight.
     lights: (Array.isArray(file.lights) ? file.lights.filter((light) => typeof light === 'object' && light) : DEFAULT_LIGHTS).map((light) => ({ ...normalizeLight(light), id: newLightId(), isLocked: 'locked' in light && light.locked === true, isHidden: 'hidden' in light && light.hidden === true })),
     background: /^#[0-9a-f]{6}$/i.test(file.background ?? '') ? file.background! : DEFAULT_BACKGROUND,
     views: (Array.isArray(file.views) ? file.views : []).flatMap((view) => (typeof view === 'object' && view ? (normalizeView(view) ?? []) : [])),
@@ -1525,7 +1549,7 @@ export function fileFromScene(scene: SceneState, camera: CameraView | null): Sce
     format: 'poser.scene/1',
     characters: scene.characters.map(({ profile, pose, isLocked, isHidden }) => ({ profile, pose, ...(isLocked && { locked: true }), ...(isHidden && { hidden: true }) })),
     ...(scene.sceneProps.length > 0 && { props: scene.sceneProps.map(({ id: _id, isLocked, isHidden, ...prop }) => ({ ...prop, ...(isLocked && { locked: true }), ...(isHidden && { hidden: true }) })) }),
-    lights: scene.lights.map(({ id: _id, isLocked, isHidden, ...light }) => ({ ...light, ...(isLocked && { locked: true }), ...(isHidden && { hidden: true }) })),
+    lights: scene.lights.map(({ id: _id, isLocked, isHidden, ...light }) => ({ ...lightForFile(light), ...(isLocked && { locked: true }), ...(isHidden && { hidden: true }) })),
     background: scene.background,
     ...(camera && { camera }),
     ...(scene.views.length > 0 && { views: scene.views }),

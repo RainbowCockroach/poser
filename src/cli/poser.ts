@@ -14,7 +14,7 @@ import { deflateRawSync } from 'node:zlib';
 import { buildRig, normalizeProfile, type CharacterProfile } from '../core/rig.ts';
 import { dropToFloor } from '../core/reach.ts';
 import type { Pose, PoseFile } from '../core/pose.ts';
-import { DEFAULT_LIGHTS, normalizeLight, type SceneLight } from '../core/lights.ts';
+import { aimToward, DEFAULT_LIGHTS, floorHit, LIGHT_KINDS, lightForFile, newLight, normalizeLight, type LightKind, type SceneLight } from '../core/lights.ts';
 import { BODY_PARTS, findOverlaps, separate, touch, type PosedCharacter, type TouchSide } from '../core/body.ts';
 import { holdHands } from '../core/holding.ts';
 import { MAX_SHARE_LINK_LENGTH } from '../core/share.ts';
@@ -30,7 +30,7 @@ interface SceneFile {
   format: 'poser.scene/1';
   characters: { profile: CharacterProfile; pose: Pose; locked?: boolean; hidden?: boolean }[];
   props?: (SceneProp & { hidden?: boolean })[];
-  lights?: (SceneLight & { hidden?: boolean })[];
+  lights?: (SceneLight & { locked?: boolean; hidden?: boolean })[];
   background?: string;
   camera?: CameraView;
   views?: CameraView[];
@@ -67,7 +67,7 @@ const ARGUMENT_HELP: Record<string, string> = {
   out: 'where to write; default: overwrite the scene file (PNG: next to the scene)',
   view: `${Object.keys(VIEWS).join(', ')}, "camera" (the view saved in the scene) or the name of a saved view; default: the saved camera if there is one, else three-quarter`,
   lens: 'lens in mm (24 wide … 85 portrait; default about 33) for the framed views, or the new lens for "camera"',
-  position: 'camera position x,y,z in meters',
+  position: 'x,y,z in meters: where the camera stands, or where the light hangs',
   look_at: 'point the camera looks at, x,y,z in meters (default: 1 m above the middle of the scene)',
   name: 'also keep this camera as a named view',
   width: 'image width in pixels (default 1200)',
@@ -82,7 +82,18 @@ const ARGUMENT_HELP: Record<string, string> = {
   kind: `prop: ${Object.keys(PROP_KINDS).join(', ')}`,
   x: 'left/right position on the floor in meters (default 0)',
   z: 'back/front position on the floor in meters (default 0.8, in front of a character at the middle)',
-  turn: 'turn in degrees, positive toward the left (default 0: a ramp rises toward -Z)',
+  turn: 'turn in degrees, positive toward +X (a character\'s left). Prop: default 0, a ramp rises toward -Z. Light: 0 points toward +Z',
+  light: `a light as the objects list names it ("Sun", "Spot 2"…) or its number (first is 0); with --add, the kind to add: ${LIGHT_KINDS.map((entry) => entry.kind).join(', ')}`,
+  add: 'true to add a new light of the kind given as <light>',
+  tilt: 'light tilt in degrees: 0 level, -90 straight down, 90 straight up',
+  point_at: 'x,y,z in meters: turn the light toward this point once (nothing is remembered)',
+  brightness: 'light brightness 0-10; for a spot or lamp what it gives at 3 m (closer is brighter)',
+  reach: 'spot or lamp: distance in meters where its light has faded out',
+  cone: 'spot: half the beam width in degrees (5-80)',
+  softness: 'spot: how soft the beam edge is, 0 hard to 1 soft',
+  color: 'light color, #rrggbb or a name',
+  shadows: 'true or false: whether the light casts shadows',
+  remove: 'true to remove the light',
   size: 'width,height,depth in meters, the box the shape fills; default depends on the kind',
 };
 // #endregion
@@ -298,6 +309,68 @@ const COMMANDS: Record<string, Command> = {
     },
   },
 
+  light: {
+    summary: 'Add, move, point or change a light. A light is a free object: a position and a direction (turn, tilt), not tied to anything. Edits the scene file.',
+    positional: ['scene', 'light'],
+    options: { add: 'boolean', position: 'string', turn: 'number', tilt: 'number', point_at: 'string', brightness: 'number', reach: 'number', cone: 'number', softness: 'number', color: 'string', shadows: 'string', remove: 'boolean', out: 'string' },
+    run: (args) => {
+      const scene = readScene(args);
+      const lights: NonNullable<SceneFile['lights']> = scene.lights ?? DEFAULT_LIGHTS.map((light) => ({ ...light }));
+      const point = (value: unknown, label: string) => {
+        const numbers = String(value).split(',').map(Number);
+        if (numbers.length !== 3 || numbers.some((entry) => !Number.isFinite(entry))) throw new Error(`--${label} needs three numbers: x,y,z`);
+        return numbers as SceneLight['position'];
+      };
+      // The same names as the app's objects list: the kind, numbered from the second one of that kind.
+      const labelOf = (index: number) => {
+        const label = LIGHT_KINDS.find((entry) => entry.kind === lights[index].kind)!.label;
+        const count = lights.slice(0, index + 1).filter((other) => other.kind === lights[index].kind).length;
+        return count === 1 ? label : `${label} ${count}`;
+      };
+
+      let index: number;
+      const name = String(args.light);
+      if (args.add === true || args.add === 'true') {
+        if (!LIGHT_KINDS.some((entry) => entry.kind === name)) throw new Error(`Unknown light kind "${name}". Known: ${LIGHT_KINDS.map((entry) => entry.kind).join(', ')}`);
+        lights.push(newLight(name as LightKind));
+        index = lights.length - 1;
+      } else {
+        index = /^\d+$/.test(name) && Number(name) < lights.length ? Number(name) : lights.findIndex((_light, number) => labelOf(number).toLowerCase() === name.toLowerCase());
+        if (index === -1) throw new Error(`No light "${name}". In this scene: ${lights.map((_light, number) => `${number} ${labelOf(number)}`).join(', ')}`);
+      }
+      const label = labelOf(index);
+
+      if (args.remove === true || args.remove === 'true') {
+        lights.splice(index, 1);
+        scene.lights = lights;
+        return { text: `Removed ${label}. Wrote ${writeScene(scene, args)}` };
+      }
+
+      const light = { ...lights[index] };
+      for (const field of ['turn', 'tilt', 'brightness', 'reach', 'cone', 'softness'] as const) {
+        if (args[field] === undefined) continue;
+        const value = Number(args[field]);
+        if (!Number.isFinite(value)) throw new Error(`--${field} needs a number, not "${args[field]}"`);
+        light[field] = value;
+      }
+      if (args.position !== undefined) light.position = point(args.position, 'position');
+      if (args.point_at !== undefined) Object.assign(light, aimToward(light.position, point(args.point_at, 'point_at')));
+      if (typeof args.color === 'string') light.color = args.color;
+      if (args.shadows !== undefined) {
+        if (args.shadows !== 'true' && args.shadows !== 'false' && typeof args.shadows !== 'boolean') throw new Error(`--shadows needs true or false, not "${args.shadows}"`);
+        light.shadows = args.shadows === true || args.shadows === 'true';
+      }
+      lights[index] = { ...normalizeLight(light), ...(light.locked && { locked: true }), ...(light.hidden && { hidden: true }) };
+      scene.lights = lights;
+
+      const result = lights[index];
+      const landing = result.kind === 'spot' || result.kind === 'sun' ? floorHit(result) : null;
+      const where = result.kind === 'sky' ? '' : ` at ${result.position.join(', ')}`;
+      const direction = result.kind === 'spot' || result.kind === 'sun' ? `, turn ${result.turn}°, tilt ${result.tilt}°${landing ? `, its middle ray lands on the floor at ${landing.map((value) => value.toFixed(2)).join(', ')}` : ', pointing level or up'}` : '';
+      return { text: `${label}${where}${direction}, brightness ${result.brightness}. Wrote ${writeScene(scene, args)}` };
+    },
+  },
+
   camera: {
     summary: 'Set the scene camera (what "render" and the app open with); --name also keeps it as a named view. Edits the scene file.',
     positional: ['scene'],
@@ -445,14 +518,19 @@ function readScene(args: Arguments): SceneFile {
     camera: typeof data.camera === 'object' && data.camera ? (normalizeView(data.camera) ?? undefined) : undefined,
     views: Array.isArray(data.views) ? data.views.map((view: Partial<CameraView>) => (typeof view === 'object' && view ? normalizeView(view) : null)).filter(Boolean) : undefined,
     props: Array.isArray(data.props) ? data.props.filter((prop: unknown) => typeof prop === 'object' && prop).map(normalizeProp) : undefined,
-    lights: Array.isArray(data.lights) ? data.lights.filter((light: unknown) => typeof light === 'object' && light).map(normalizeLight) : undefined,
+    lights: Array.isArray(data.lights)
+      ? data.lights
+          .filter((light: unknown) => typeof light === 'object' && light)
+          .map((light: Partial<SceneLight> & { locked?: boolean; hidden?: boolean }) => ({ ...normalizeLight(light), ...(light.locked === true && { locked: true }), ...(light.hidden === true && { hidden: true }) }))
+      : undefined,
     background: /^#[0-9a-f]{6}$/i.test(data.background ?? '') ? data.background : undefined,
   };
 }
 
 function writeScene(scene: SceneFile, args: Arguments): string {
   const out = typeof args.out === 'string' ? args.out : String(args.scene);
-  writeFileSync(out, JSON.stringify(scene, null, 2) + '\n');
+  const lights = scene.lights?.map(({ locked, hidden, ...light }) => ({ ...lightForFile(light), ...(locked && { locked }), ...(hidden && { hidden }) }));
+  writeFileSync(out, JSON.stringify({ ...scene, ...(lights && { lights }) }, null, 2) + '\n');
   return out;
 }
 

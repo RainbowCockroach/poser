@@ -16,7 +16,7 @@ import { dropToFloor, type Pin } from '../core/reach';
 import { MAX_SHARE_LINK_LENGTH, packForLink, readShareHash, shareLink, unpackFromLink, type SharedKind } from '../core/share';
 import { applyFingers, HAND_SHAPES, type HandShapeFile, type HandSide } from '../core/hands';
 import { buildRig, DEFAULT_PROFILE, normalizeProfile, type CharacterProfile } from '../core/rig';
-import { DEFAULT_LIGHTS, LIGHT_PRESETS, MAX_INTENSITY, newLight, placementOf, positionFromPlacement, type LightKind, type LightPlacement, type SceneLight } from '../core/lights';
+import { aimToward, DEFAULT_LIGHTS, LIGHT_KINDS, LIGHT_PRESETS, lightDirection, MAX_BRIGHTNESS, MAX_REACH, newLight, type LightKind, type SceneLight } from '../core/lights';
 import { newProp, PROP_KINDS, propBoxes, MAX_PROP_SIZE, MIN_PROP_SIZE, type PropKind } from '../core/props';
 import type { PropEntry } from './Props';
 import { ColorPicker } from './ColorPicker';
@@ -58,7 +58,8 @@ const SHOW_MORE_STORAGE_KEY = 'poser.showMore';
 const MESSAGE_MILLISECONDS = 5000;
 // Only so nothing gets lost far off the stage; F still brings any selected object back into view.
 const MAX_PLACE_METERS = 100;
-const MIN_LIGHT_DISTANCE = 0.3;
+// Where the camera looks when it looks through a light, along the light's middle ray.
+const LOOK_THROUGH_TARGET_METERS = 2;
 // "Select" lists every part, for hands and other parts hidden behind other bodies in a crowded scene.
 const MIDLINE_PARTS = ['pelvis', 'lumbar', 'thoracic', 'neck'];
 const SIDED_PART_GROUPS: { title: string; parts: string[] }[] = [
@@ -75,13 +76,6 @@ const HAND_SIDES: { side: HandSide; label: string }[] = [
   { side: 'both', label: 'Both hands' },
   { side: 'l', label: 'Left' },
   { side: 'r', label: 'Right' },
-];
-
-const LIGHT_KINDS: { kind: LightKind; label: string }[] = [
-  { kind: 'sun', label: 'Sun' },
-  { kind: 'spot', label: 'Spot' },
-  { kind: 'point', label: 'Lamp' },
-  { kind: 'ambient', label: 'Ambient' },
 ];
 
 interface BackupFile {
@@ -149,6 +143,8 @@ interface PanelProps {
   onToggleLock: (object: ObjectRef) => void;
   onRemoveObject: (object: ObjectRef) => void;
   onShowLight: (id: string) => void;
+  aimingLightId: string | null;
+  onStartAimingLight: (id: string) => void;
   isFisheye: boolean;
   onToggleFisheye: () => void;
   fisheyeDegrees: number;
@@ -451,14 +447,12 @@ export function Panel(props: PanelProps) {
     props.onChangeProps((list) => [...list, added], 'props:add');
     props.onSelectObject({ kind: 'prop', id: added.id });
   };
-  // A new lamp or spot hangs in view, up and to the front-left of the selected character, aimed at its chest.
+  // A new light hangs in view, up and to the front-left of the selected character, pointed at its chest.
   const addLight = (kind: LightKind) => {
     const [x, , z] = selected?.pose.position ?? [0, 0, 0];
     const height = selected ? selected.profile.heightCm / 100 : 1.7;
-    const base = newLight(kind);
-    const target: LightEntry['target'] = [x, height * 0.6, z];
-    const isNearby = kind === 'point' || kind === 'spot';
-    const added = { ...base, ...(isNearby && { position: [x + 0.9, height + 0.3, z + 0.9] as LightEntry['position'], target }), id: newLightId() };
+    const position: LightEntry['position'] = kind === 'sun' ? [x + 1.5, height + 1.5, z + 1.5] : [x + 0.9, height + 0.3, z + 0.9];
+    const added = { ...newLight(kind, position), ...aimToward(position, [x, height * 0.6, z]), id: newLightId() };
     props.onChangeLights((list) => [...list, added], 'lights:add');
     props.onSelectObject({ kind: 'light', id: added.id });
   };
@@ -1095,57 +1089,83 @@ function CameraEditor({ views, lensMm, onChangeLens, getCameraView, onGoToView, 
   );
 }
 
-function LightCard({ light, onChangeLights, onToggleLock, onRemoveObject, onShowLight }: PanelProps & { light: LightEntry }) {
+function LightCard({ light, onChangeLights, onToggleLock, onRemoveObject, onShowLight, aimingLightId, onStartAimingLight, getCameraView, onGoToView }: PanelProps & { light: LightEntry }) {
   const updateLight = (change: Partial<LightEntry>) =>
     onChangeLights((list) => list.map((entry) => (entry.id === light.id ? { ...entry, ...change } : entry)), `light:${light.id}:${Object.keys(change).join()}`);
-  const placement = placementOf(light);
-  const place = (change: Partial<LightPlacement>) => updateLight({ position: positionFromPlacement(light.target, { ...placement, ...change }) });
+  const isAimed = light.kind === 'spot' || light.kind === 'sun';
+  const hints: Record<LightKind, string> = {
+    sky: 'Soft light from everywhere: the sky above and the floor bouncing it back.',
+    sun: 'Only its direction counts. Drag the orange dot to where its light should land; the ball just holds it.',
+    spot: 'Drag the ball to move it, the arrow to lift it, the orange dot to point it at anything.',
+    lamp: 'Shines all around. Drag the ball to move it, the arrow to lift it.',
+  };
+  const setPosition = (axis: number, value: number) => updateLight({ position: light.position.map((current, index) => (index === axis ? value : current)) as LightEntry['position'] });
 
   return (
     <>
-      {light.kind !== 'ambient' && (
-        <>
-          <p className="hint">Drag its ball on the stage to move it, the arrow to lift it; it keeps shining at the same spot.</p>
+      <p className="hint">{hints[light.kind]}</p>
+      {light.kind !== 'sky' && (
+        <div className="row">
           <button onClick={() => onShowLight(light.id)}>Show on stage</button>
-        </>
+          {isAimed && (
+            <button className={aimingLightId === light.id ? 'is-active' : ''} onClick={() => onStartAimingLight(light.id)} title="Then click anywhere on the stage: the floor, a prop, a body (Esc cancels)">
+              {aimingLightId === light.id ? 'Click the stage…' : 'Point at…'}
+            </button>
+          )}
+          <button
+            title="Put the light where the camera is, pointing where it looks"
+            onClick={() => {
+              const view = getCameraView();
+              if (view) updateLight({ position: view.position, ...(isAimed && aimToward(view.position, view.target)) });
+            }}
+          >
+            From my view
+          </button>
+          {isAimed && (
+            <button
+              title="See what the light sees; then move the camera and press From my view to bring the light along"
+              onClick={() => {
+                const target = light.position.map((value, axis) => value + lightDirection(light)[axis] * LOOK_THROUGH_TARGET_METERS) as LightEntry['position'];
+                onGoToView({ position: light.position, target, lensMm: getCameraView()?.lensMm ?? 35 });
+              }}
+            >
+              Look through
+            </button>
+          )}
+        </div>
       )}
       <ColorPicker label="Color" value={light.color} onChange={(color) => updateLight({ color })} />
-      {light.kind === 'ambient' && (
-        <ColorPicker label="Floor bounce color" value={light.groundColor ?? light.color} onChange={(groundColor) => updateLight({ groundColor })} />
+      {light.kind === 'sky' && <ColorPicker label="Floor bounce color" value={light.groundColor ?? light.color} onChange={(groundColor) => updateLight({ groundColor })} />}
+      <Slider label="Brightness" min={0} max={MAX_BRIGHTNESS} step={0.05} value={light.brightness} onChange={(brightness) => updateLight({ brightness })} />
+      {(light.kind === 'spot' || light.kind === 'lamp') && (
+        <Slider label="Reach" unit=" m" min={0.5} max={MAX_REACH} step={0.1} value={light.reach ?? 10} onChange={(reach) => updateLight({ reach })} />
       )}
-      <Slider label="Brightness" min={0} max={MAX_INTENSITY} step={0.05} value={light.intensity} onChange={(intensity) => updateLight({ intensity })} />
-      {light.kind !== 'ambient' && (
+      {light.kind !== 'sky' && (
         <>
-          <Slider label="Around" unit="°" min={-180} max={180} step={1} value={placement.aroundDegrees} onChange={(aroundDegrees) => place({ aroundDegrees })} />
-          <Slider label="Height" unit="°" min={-30} max={89} step={1} value={placement.heightDegrees} onChange={(heightDegrees) => place({ heightDegrees })} />
-          <PlaceRuler label="Distance" min={MIN_LIGHT_DISTANCE} value={placement.distance} onChange={(distance) => place({ distance })} />
-          <Slider
-            label="Aim height"
-            unit=" m"
-            min={0}
-            max={2.5}
-            step={0.01}
-            value={light.target[1]}
-            onChange={(height) => {
-              const target: LightEntry['target'] = [light.target[0], height, light.target[2]];
-              updateLight({ target, position: positionFromPlacement(target, placement) });
-            }}
-          />
+          <PlaceRuler label="Left / right" value={light.position[0]} onChange={(x) => setPosition(0, x)} />
+          <PlaceRuler label="Back / front" value={light.position[2]} onChange={(z) => setPosition(2, z)} />
+          <PlaceRuler label="Up / down" value={light.position[1]} onChange={(y) => setPosition(1, y)} />
+        </>
+      )}
+      {isAimed && (
+        <>
+          <Slider label="Turn" unit="°" min={-180} max={180} step={1} value={light.turn} onChange={(turn) => updateLight({ turn })} />
+          <Slider label="Tilt" unit="°" min={-90} max={90} step={1} value={light.tilt} onChange={(tilt) => updateLight({ tilt })} />
         </>
       )}
       {light.kind === 'spot' && (
         <>
-          <Slider label="Cone" unit="°" min={5} max={80} step={1} value={light.coneDegrees ?? 35} onChange={(coneDegrees) => updateLight({ coneDegrees })} />
+          <Slider label="Cone" unit="°" min={5} max={80} step={1} value={light.cone ?? 30} onChange={(cone) => updateLight({ cone })} />
           <Slider label="Soft edge" min={0} max={1} step={0.05} value={light.softness ?? 0.4} onChange={(softness) => updateLight({ softness })} />
         </>
       )}
-      <div className="row">
-        {light.kind !== 'ambient' && (
-          <button className={light.castShadow ? 'is-active' : ''} onClick={() => updateLight({ castShadow: !light.castShadow })}>
-            Shadows {light.castShadow ? 'on' : 'off'}
+      {light.kind !== 'sky' && (
+        <div className="row">
+          <button className={light.shadows ? 'is-active' : ''} onClick={() => updateLight({ shadows: !light.shadows })}>
+            Shadows {light.shadows ? 'on' : 'off'}
           </button>
-        )}
-      </div>
+        </div>
+      )}
       <div className="tools">
         <Tool icon="lock" label="Lock" title="A locked light can't be clicked or moved (key L)" onClick={() => onToggleLock({ kind: 'light', id: light.id })} />
         <Tool icon="trash" label="Remove" title="Remove this light (key Delete; undo brings it back)" isDanger onClick={() => onRemoveObject({ kind: 'light', id: light.id })} />

@@ -14,6 +14,7 @@ const POINTER_ROWS: { action: string; mouse: string; touch: string }[] = [
   { action: 'Twist a part', mouse: 'Drag along the ring around it', touch: 'Drag along the ring around it' },
   { action: 'Move a character, prop or light', mouse: 'Drag the disk on the floor (or the hips, the prop, the light\'s ball); Shift keeps one direction, ⌘ or Ctrl snaps to 10 cm', touch: 'Drag the disk on the floor' },
   { action: 'Lift or lower it', mouse: 'Drag the up-down arrow beside it', touch: 'Drag the up-down arrow beside it' },
+  { action: 'Point a spot or the sun', mouse: 'Drag the orange dot at the end of its ray onto the floor, a prop or a body; or "Point at…" on its card', touch: 'The same' },
   { action: 'Turn a character or prop', mouse: 'Drag along the ring on the floor; ⌘ or Ctrl snaps to 15°', touch: 'Drag along the ring on the floor' },
   { action: 'Reset, copy, pin a part', mouse: 'Right-click it', touch: 'Hold it still for a moment' },
   { action: 'Make a part touch another', mouse: 'Select it, press "Touch…", pick the other part from the list or click it', touch: 'The same, or drag a hand close until the part lights up' },
