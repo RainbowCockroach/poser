@@ -11,7 +11,7 @@
 // #region Setup
 import { Color, Matrix3, Matrix4, Quaternion, Vector3 } from 'three';
 import { forwardKinematics, solvePose, type Pose } from '../core/pose.ts';
-import type { SceneLight } from '../core/lights.ts';
+import { lightDirection, lightFalloff, type SceneLight } from '../core/lights.ts';
 import type { Rig } from '../core/rig.ts';
 import { propBoxes, SHAPE_SOLIDS, type PropKind, type SceneProp } from '../core/props.ts';
 import { clampFisheyeDegrees, fieldOfViewDegrees, fisheyeEquivalentLensMm, fisheyeRay, type CameraView } from '../core/camera.ts';
@@ -154,7 +154,7 @@ export function renderScene(scene: RenderScene, options: RenderOptions): { width
   const eye = options.camera ? new Vector3(...options.camera.position) : target.clone().addScaledVector(viewDirection, distance);
   const halfHeight = Math.tan(verticalHalf);
 
-  const lights = scene.lights.map((light) => ({ ...light, linear: linearColor(light.color), ground: linearColor(light.groundColor ?? light.color) }));
+  const lights = scene.lights.map((light) => ({ ...light, linear: linearColor(light.color), ground: linearColor(light.groundColor ?? light.color), axis: new Vector3(...lightDirection(light)) }));
   const width = options.width * supersample;
   const height = options.height * supersample;
   const big = new Float32Array(width * height * 4);
@@ -189,11 +189,12 @@ export function renderScene(scene: RenderScene, options: RenderOptions): { width
       const point = eye.clone().addScaledVector(direction, floorDistance);
       let lit = 1;
       for (const light of lights) {
-        if (light.kind === 'ambient' || !light.castShadow) continue;
-        const toLight = light.kind === 'sun' ? new Vector3(...light.position).sub(new Vector3(...light.target)).normalize() : new Vector3(...light.position).sub(point);
-        const reach = light.kind === 'sun' ? Infinity : toLight.length();
+        if (light.kind === 'sky' || !light.shadows) continue;
+        const toLight = light.kind === 'sun' ? light.axis.clone().negate() : new Vector3(...light.position).sub(point);
+        const distance = light.kind === 'sun' ? Infinity : toLight.length();
+        if (light.kind !== 'sun' && lightFalloff(distance, light.reach ?? Infinity) === 0) continue;
         if (light.kind === 'spot' && spotFactor(light, point) === 0) continue;
-        if (castRay(groups, point, toLight.normalize(), reach, true)) lit = 0;
+        if (castRay(groups, point, toLight.normalize(), distance, true)) lit = 0;
       }
       // ShadowMaterial blends black over the canvas in sRGB, so darken the sRGB background and turn it back into linear.
       const shadow = (1 - lit) * SHADOW_OPACITY;
@@ -490,32 +491,29 @@ function roundConeDistance(point: Vector3, primitive: Primitive): number {
   return (Math.sqrt((acrossSquared * slant) / lengthSquared) + along * radiusChange) / lengthSquared - radiusStart;
 }
 
-function shade(groups: Group[], lights: (SceneLight & { linear: Vector3; ground: Vector3 })[], point: Vector3, normal: Vector3, albedo: Vector3): Vector3 {
+function shade(groups: Group[], lights: (SceneLight & { linear: Vector3; ground: Vector3; axis: Vector3 })[], point: Vector3, normal: Vector3, albedo: Vector3): Vector3 {
   const irradiance = new Vector3();
   const lifted = point.clone().addScaledVector(normal, 0.002);
 
   for (const light of lights) {
-    if (light.kind === 'ambient') {
+    if (light.kind === 'sky') {
       const skyShare = 0.5 * normal.y + 0.5;
-      irradiance.add(light.ground.clone().lerp(light.linear, skyShare).multiplyScalar(light.intensity));
+      irradiance.add(light.ground.clone().lerp(light.linear, skyShare).multiplyScalar(light.brightness));
       continue;
     }
-    const position = new Vector3(...light.position);
-    const toLight = light.kind === 'sun' ? position.clone().sub(new Vector3(...light.target)) : position.clone().sub(point);
+    const toLight = light.kind === 'sun' ? light.axis.clone().negate() : new Vector3(...light.position).sub(point);
     const lightDistance = toLight.length();
     toLight.normalize();
     const facing = normal.dot(toLight);
     if (facing <= 0) continue;
 
-    // Intensity is "brightness at the target"; point and spot lights fall off with the square of the distance from there.
-    let strength = light.intensity;
+    let strength = light.brightness;
     if (light.kind !== 'sun') {
-      const targetDistance = position.distanceTo(new Vector3(...light.target));
-      strength *= (targetDistance * targetDistance) / Math.max(1e-4, lightDistance * lightDistance);
+      strength *= lightFalloff(lightDistance, light.reach ?? Infinity);
       if (light.kind === 'spot') strength *= spotFactor(light, point);
       if (strength === 0) continue;
     }
-    if (light.castShadow && castRay(groups, lifted, toLight, light.kind === 'sun' ? Infinity : lightDistance, true)) continue;
+    if (light.shadows && castRay(groups, lifted, toLight, light.kind === 'sun' ? Infinity : lightDistance, true)) continue;
     irradiance.addScaledVector(light.linear, strength * facing);
   }
 
@@ -523,12 +521,10 @@ function shade(groups: Group[], lights: (SceneLight & { linear: Vector3; ground:
   return acesToneMap(color);
 }
 
-function spotFactor(light: SceneLight, point: Vector3): number {
-  const position = new Vector3(...light.position);
-  const axis = new Vector3(...light.target).sub(position).normalize();
-  const cosine = point.clone().sub(position).normalize().dot(axis);
-  const outer = Math.cos(((light.coneDegrees ?? 35) * Math.PI) / 180);
-  const inner = Math.cos(((light.coneDegrees ?? 35) * Math.PI) / 180 * (1 - (light.softness ?? 0.4)));
+function spotFactor(light: SceneLight & { axis: Vector3 }, point: Vector3): number {
+  const cosine = point.clone().sub(new Vector3(...light.position)).normalize().dot(light.axis);
+  const outer = Math.cos(((light.cone ?? 30) * Math.PI) / 180);
+  const inner = Math.cos(((light.cone ?? 30) * Math.PI) / 180 * (1 - (light.softness ?? 0.4)));
   if (cosine <= outer) return 0;
   if (cosine >= inner) return 1;
   const share = (cosine - outer) / (inner - outer);

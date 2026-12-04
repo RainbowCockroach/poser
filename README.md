@@ -46,8 +46,10 @@ npm run poser -- help   # CLI for agents: render, touch, check, pose (see AGENTS
 - A hand touching another character's hand holds it: both reach, palms meet and the fingers close (CLI: `hold`).
 - Lock any object with its lock in the list (or L) so clicks and drags pass it by; it stays listed and can be
   unlocked or removed there. Remove the selected object with Delete or its card; undo brings it back.
-- Lights: click a light's ball on the stage, or its row, and drag the ball to move it; "Show on stage" brings an
-  off-screen light into view.
+- Lights are free objects: drag a light's ball to move it, its arrow to lift it, and the orange dot at the end of a
+  spot's or sun's ray over the floor, a prop or a body to point it there. Its card also has "Point at…" (click
+  anything on the stage), "From my view" (the light jumps to the camera), "Look through" and exact numbers;
+  "Show on stage" brings an off-screen light into view.
 - The eye in the objects list hides an object (a hidden light is off). Focus (card button, F, or double-click a row)
   brings the selected object to the middle of the view.
 - Camera: "Fisheye" bends the picture like a fisheye lens (strongest up close); its angle slider goes from a mild
@@ -56,7 +58,8 @@ npm run poser -- help   # CLI for agents: render, touch, check, pose (see AGENTS
 - Touch: put a hand on a knee or a foot (the body bends over if it has to), a chest on someone's back; "Fix overlaps" pulls limbs out of bodies.
 - Props: basic shapes (cube, cylinder, sphere, cone, pyramid, triangle, ramp, dome) to build furniture from; drag, stretch and stack them, sit or stand on them.
 - Camera: pick a lens (wide 24 mm to portrait 85 mm; the characters keep their size) and save views to come back to.
-- Lights: presets or your own sun, spot, lamp and ambient lights with shadows; saved in the scene.
+- Lights: presets or your own sun, spot, lamp and sky lights with shadows; spots and lamps dim with distance like
+  real ones; saved in the scene.
 - Export > Image: PNG of the current view, up to 4× sharper, optionally with a transparent background.
 - Agents: `node src/cli/poser.ts` renders scenes to PNG and edits them; also an MCP server (`.mcp.json`).
 - Deploy: pushing to `main` tests, builds and publishes to GitHub Pages (`.github/workflows/pages.yml`).
