@@ -2,3 +2,13 @@ node_modules
 dist
 .DS_Store
 scenes/*.png
+
+# Claude Code: personal settings and scratch files (renders, probes) that sessions leave behind
+.claude/*
+!.claude/settings.json
+!.claude/agents/
+!.claude/commands/
+!.claude/skills/
+
+# Personal editor settings (window colors and the like)
+.vscode/
