@@ -6,11 +6,31 @@
 
 // #region Setup
 import { describe, expect, it } from 'vitest';
-import { distanceForLens, fieldOfViewDegrees, fisheyeEquivalentLensMm, fisheyePoint, fisheyeRay, DEFAULT_FISHEYE_DEGREES, normalizeView } from './camera.ts';
+import { distanceForLens, fieldOfViewDegrees, fisheyeEquivalentLensMm, fisheyePoint, fisheyeRay, DEFAULT_FISHEYE_DEGREES, normalizeView, steerView } from './camera.ts';
 // #endregion
 
 // #region Tests
 describe('camera', () => {
+  it('steers a view around, over, along and toward its target', () => {
+    const view = { position: [0, 1, 5] as [number, number, number], target: [0, 1, 0] as [number, number, number], lensMm: 33 };
+    const turned = steerView(view, { turnDegrees: 90 });
+    expect(turned.position[0]).toBeCloseTo(5, 6);
+    expect(turned.position[2]).toBeCloseTo(0, 6);
+    expect(turned.target).toEqual(view.target);
+
+    const raised = steerView(view, { tiltDegrees: 30 });
+    expect(raised.position[1]).toBeCloseTo(1 + 5 * Math.sin(Math.PI / 6), 6);
+    expect(steerView(view, { tiltDegrees: 500 }).position[1]).toBeLessThan(6);
+
+    const slid = steerView(view, { slideAcross: 0.1, slideUp: 0.1 });
+    expect(slid.target[0]).toBeCloseTo(0.5, 6);
+    expect(slid.target[1]).toBeCloseTo(1.5, 6);
+    expect(slid.position[2] - slid.target[2]).toBeCloseTo(5, 6);
+
+    expect(steerView(view, { zoom: 0.2 }).position[2]).toBeCloseTo(4, 6);
+    expect(steerView(view, { zoom: 5 }).position[2]).toBeGreaterThan(0);
+  });
+
   it('turns a full-frame lens into the vertical angle of view', () => {
     expect(fieldOfViewDegrees(50)).toBeCloseTo(26.99, 1);
     expect(fieldOfViewDegrees(24)).toBeGreaterThan(fieldOfViewDegrees(85));
