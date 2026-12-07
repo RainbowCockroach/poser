@@ -40,7 +40,8 @@ import type { HandShapeFile } from '../core/hands';
 import type { ReachMotion } from '../core/reach';
 import { PropMeshes, type PropEntry } from './Props';
 import { normalizeProp, propBoxes, type SceneProp } from '../core/props';
-import { clampFisheyeDegrees, DEFAULT_FISHEYE_DEGREES, DEFAULT_LENS_MM, distanceForLens, fieldOfViewDegrees, fisheyeEquivalentLensMm, normalizeView, type CameraView } from '../core/camera';
+import { clampFisheyeDegrees, DEFAULT_FISHEYE_DEGREES, DEFAULT_LENS_MM, distanceForLens, fieldOfViewDegrees, fisheyeEquivalentLensMm, normalizeView, steerView, type CameraView, type ViewSteer } from '../core/camera';
+import { Icon } from './Icon';
 import type { Vec3 } from '../core/rig';
 // #endregion
 
@@ -107,6 +108,25 @@ const NUDGE_KEYS: Record<string, { across: number; ahead: number; up: number }> 
 };
 const NUDGE_METERS = 0.01;
 const NUDGE_SHIFT_METERS = 0.1;
+// W A S D turn and tilt the camera, Q E back it off and bring it in; with Shift, W A S D slide it. Holding a key
+// repeats a fifth of the step, about 90° a second, so a held key turns smoothly instead of jumping.
+const CAMERA_KEY_STEERS: Record<string, { steer: ViewSteer; shiftSteer: ViewSteer }> = {
+  a: { steer: { turnDegrees: -15 }, shiftSteer: { slideAcross: -0.1 } },
+  d: { steer: { turnDegrees: 15 }, shiftSteer: { slideAcross: 0.1 } },
+  w: { steer: { tiltDegrees: 15 }, shiftSteer: { slideUp: 0.1 } },
+  s: { steer: { tiltDegrees: -15 }, shiftSteer: { slideUp: -0.1 } },
+  e: { steer: { zoom: 0.15 }, shiftSteer: { zoom: 0.15 } },
+  q: { steer: { zoom: -0.15 }, shiftSteer: { zoom: -0.15 } },
+};
+const CAMERA_KEY_REPEAT_SHARE = 0.2;
+// Dragging the camera button turns the view about as fast as dragging empty space does.
+const CAMERA_BUTTON_DEGREES_PER_PIXEL = 0.4;
+const CAMERA_BUTTON_TAP_MILLISECONDS = 350;
+const TRACKPAD_DEGREES_PER_PIXEL = 0.25;
+const TRACKPAD_SLIDE_PER_PIXEL = 0.002;
+const TRACKPAD_SWIPE_STORAGE_KEY = 'poser.trackpadSwipe';
+// Under useDragPosing's DRAG_START_PIXELS nothing has moved yet, so a second finger can still take the press for the camera.
+const SECOND_FINGER_HANDOVER_PIXELS = 5;
 // Big renders can fail on phones; the long side of a PNG stays under this.
 const MAX_EXPORT_PIXELS = 4096;
 const DOUBLE_CLICK_MILLISECONDS = 350;
@@ -177,6 +197,23 @@ export function App() {
       return false;
     }
   });
+  const [isTrackpadSwipe, setIsTrackpadSwipe] = useState(() => {
+    try {
+      return localStorage.getItem(TRACKPAD_SWIPE_STORAGE_KEY) === 'yes';
+    } catch {
+      return false;
+    }
+  });
+  // Camera mode: the stage ignores every press except for moving the camera. On stays until turned off (C, the
+  // camera button); held lasts while Space or the camera button is down.
+  const [isCameraModeOn, setIsCameraModeOn] = useState(false);
+  const [isCameraHeld, setIsCameraHeld] = useState(false);
+  const isCameraMode = isCameraModeOn || isCameraHeld;
+  // Read by the stage's pointer filter, which is made once with the canvas.
+  const isCameraModeNow = useRef(isCameraMode);
+  isCameraModeNow.current = isCameraMode;
+  const fingersOnStage = useRef(0);
+  const cameraButtonPress = useRef<{ pointerId: number; startX: number; startY: number; lastX: number; lastY: number; time: number; hasDragged: boolean } | null>(null);
   const [partMenu, setPartMenu] = useState<{ characterId: string; bone: string; clientX: number; clientY: number } | null>(null);
   // After a long press the finger is still down; the click from lifting it must not close the menu it just opened.
   const isMenuWaitingForRelease = useRef(false);
@@ -188,6 +225,8 @@ export function App() {
   const [cameraJump, setCameraJump] = useState<CameraView | null>(restored.camera ?? null);
   // The 3D camera as the user left it, kept up to date by the stage without re-rendering, for saving and "Save this view".
   const cameraView = useRef<CameraView | null>(restored.camera ?? null);
+  // Several steers can arrive before the stage moves the camera; each one builds on the last instead of the stale view.
+  const steeredView = useRef<CameraView | null>(null);
   const autosaveTimer = useRef(0);
   const hasWarnedAboutStorage = useRef(false);
   const latestScene = useRef(scene.present);
@@ -227,6 +266,17 @@ export function App() {
     setFisheyeDegrees(clampFisheyeDegrees(view.fisheyeDegrees));
     setCameraJump(view);
   };
+
+  // Camera keys, the camera button and trackpad swipes; the flat front view only zooms and slides with the mouse.
+  const steerCamera = (steer: ViewSteer) => {
+    const from = steeredView.current ?? cameraView.current;
+    if (isFrontView || !from) return;
+    const next = steerView(from, steer);
+    steeredView.current = next;
+    setCameraJump(next);
+  };
+  const latestSteerCamera = useRef(steerCamera);
+  latestSteerCamera.current = steerCamera;
 
   const [mode, setMode] = useState<Mode>('pose');
   const [isPhoneLayout, setIsPhoneLayout] = useState(() => matchMedia(PHONE_LAYOUT_QUERY).matches);
@@ -620,6 +670,7 @@ export function App() {
       return;
     }
     if (isTyping || event.altKey) return;
+    if (key === 'c') return setIsCameraModeOn(!isCameraModeOn);
     // Hand editing and shaping have their own keys (HandEditing.tsx, BodyShaping.tsx).
     if (handCharacter || shapingCharacter) return;
 
@@ -649,6 +700,13 @@ export function App() {
     if (key === 'f') {
       const object = focusedObject();
       return event.shiftKey || !object ? frameAll() : focusObject(object);
+    }
+    const cameraKey = CAMERA_KEY_STEERS[key];
+    if (cameraKey) {
+      event.preventDefault();
+      const steer = event.shiftKey ? cameraKey.shiftSteer : cameraKey.steer;
+      const share = event.repeat ? CAMERA_KEY_REPEAT_SHARE : 1;
+      return steerCamera(Object.fromEntries(Object.entries(steer).map(([motion, amount]) => [motion, amount * share])));
     }
     const nudge = NUDGE_KEYS[event.key];
     if (nudge && !(target instanceof HTMLInputElement)) {
@@ -701,6 +759,86 @@ export function App() {
     window.addEventListener('keydown', listener);
     return () => window.removeEventListener('keydown', listener);
   }, []);
+
+  // Space held: camera mode for as long as it is down (Figma's and Photoshop's hand tool). It still types in text
+  // fields, and doesn't press a focused button. Leaving the window lets go, so it can't stick on.
+  useEffect(() => {
+    const holdOrRelease = (event: KeyboardEvent) => {
+      if (event.code !== 'Space' || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target;
+      const isTyping = (target instanceof HTMLInputElement && !['range', 'color', 'checkbox', 'file', 'button'].includes(target.type)) || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || (target instanceof HTMLElement && target.isContentEditable);
+      if (isTyping) return;
+      event.preventDefault();
+      setIsCameraHeld(event.type === 'keydown');
+    };
+    const release = () => setIsCameraHeld(false);
+    window.addEventListener('keydown', holdOrRelease);
+    window.addEventListener('keyup', holdOrRelease);
+    window.addEventListener('blur', release);
+    return () => {
+      window.removeEventListener('keydown', holdOrRelease);
+      window.removeEventListener('keyup', holdOrRelease);
+      window.removeEventListener('blur', release);
+    };
+  }, []);
+
+  // A second finger on the stage means the camera (pinch, two-finger slide), never posing. If the first finger grabbed
+  // something but hasn't moved it yet, that grab is cancelled and the camera gets both fingers.
+  useEffect(() => {
+    const fingers = new Map<number, { x: number; y: number; hasMoved: boolean; canvas: HTMLCanvasElement }>();
+    const press = (event: PointerEvent) => {
+      if (!event.isTrusted || event.pointerType !== 'touch' || !(event.target instanceof HTMLCanvasElement)) return;
+      // The first finger of a new gesture; a lift the page never heard about can't leave the stage stuck in camera mode.
+      if (event.isPrimary) fingers.clear();
+      fingers.set(event.pointerId, { x: event.clientX, y: event.clientY, hasMoved: false, canvas: event.target });
+      fingersOnStage.current = fingers.size;
+      if (fingers.size !== 2) return;
+      const [firstId, first] = [...fingers][0];
+      if (first.hasMoved) return;
+      // Every drag (body, handles, props, lights) ends on a pointercancel and switches the camera controls back on.
+      window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: firstId, pointerType: 'touch' }));
+      // The camera may have skipped the first press while a grab had it switched off; this press makes it count that finger.
+      first.canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: firstId, pointerType: 'touch', isPrimary: true, bubbles: true, clientX: first.x, clientY: first.y }));
+      console.log('Second finger on the stage: the camera takes both');
+    };
+    const move = (event: PointerEvent) => {
+      const finger = fingers.get(event.pointerId);
+      if (!finger || finger.hasMoved) return;
+      if (Math.hypot(event.clientX - finger.x, event.clientY - finger.y) < SECOND_FINGER_HANDOVER_PIXELS) return;
+      finger.hasMoved = true;
+    };
+    const lift = (event: PointerEvent) => {
+      if (!event.isTrusted) return;
+      fingers.delete(event.pointerId);
+      fingersOnStage.current = fingers.size;
+    };
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', lift, true);
+    window.addEventListener('pointercancel', lift, true);
+    return () => {
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', lift, true);
+      window.removeEventListener('pointercancel', lift, true);
+    };
+  }, []);
+
+  // Opt-in, because a mouse wheel and a trackpad swipe look the same to the page: when on, a two-finger swipe turns
+  // the camera (Shift: slides it) and a pinch, which arrives as a wheel with Ctrl, still zooms.
+  useEffect(() => {
+    const stage = stageElement.current;
+    if (!stage || !isTrackpadSwipe) return;
+    const swipe = (event: WheelEvent) => {
+      if (event.ctrlKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.shiftKey) latestSteerCamera.current({ slideAcross: event.deltaX * TRACKPAD_SLIDE_PER_PIXEL, slideUp: -event.deltaY * TRACKPAD_SLIDE_PER_PIXEL });
+      else latestSteerCamera.current({ turnDegrees: event.deltaX * TRACKPAD_DEGREES_PER_PIXEL, tiltDegrees: -event.deltaY * TRACKPAD_DEGREES_PER_PIXEL });
+    };
+    stage.addEventListener('wheel', swipe, { capture: true, passive: false });
+    return () => stage.removeEventListener('wheel', swipe, { capture: true });
+  }, [isTrackpadSwipe]);
 
   const highlightedBones =
     shapingCharacter && bodyPart && !shapingCharacter.reference?.isAdjusting
@@ -756,7 +894,7 @@ export function App() {
 
   return (
     <div className={['app', isCleanView && 'is-clean', shapingCharacter && 'is-shaping', handCharacter && 'is-hand-editing'].filter(Boolean).join(' ')}>
-      <div className="stage" ref={stageElement}>
+      <div className={isCameraMode ? 'stage is-camera-mode' : 'stage'} ref={stageElement}>
         {/* Draws only when something changes, so phones stay cool. */}
         <Canvas
           shadows={SHADOW_TYPE}
@@ -764,7 +902,8 @@ export function App() {
           events={(store) => ({
             ...pointerEvents(store),
             // The move handle's arrow and ring (MoveHandle.tsx) take a press before a body that stands in front of them.
-            filter: (hits) => [...hits.filter((hit) => hit.object.userData.isHandle), ...hits.filter((hit) => !hit.object.userData.isHandle)],
+            // In camera mode, or with two fingers down, nothing on the stage takes a press; the camera gets it all.
+            filter: (hits) => (isCameraModeNow.current || fingersOnStage.current >= 2 ? [] : [...hits.filter((hit) => hit.object.userData.isHandle), ...hits.filter((hit) => !hit.object.userData.isHandle)]),
             compute: (event, state) => {
               state.pointer.set((event.offsetX / state.size.width) * 2 - 1, -(event.offsetY / state.size.height) * 2 + 1);
               state.raycaster.setFromCamera(toSourcePointer(state.pointer), state.camera);
@@ -773,7 +912,7 @@ export function App() {
           frameloop="demand"
           dpr={[1, 2]}
           onPointerMissed={() => {
-            if (handCharacter) return;
+            if (handCharacter || isCameraModeNow.current) return;
             setTouchPick(null);
             setSelectedControl(null);
             const now = performance.now();
@@ -844,7 +983,10 @@ export function App() {
             isFisheye={isFisheye}
             fisheyeDegrees={fisheyeDegrees}
             cameraJump={cameraJump}
-            onCameraJumped={() => setCameraJump(null)}
+            onCameraJumped={() => {
+              setCameraJump(null);
+              steeredView.current = null;
+            }}
             onCameraChange={(view) => {
               cameraView.current = view;
               saveToBrowserSoon();
@@ -869,6 +1011,45 @@ export function App() {
             }
           />
         </Canvas>
+        {!isCleanView && (
+          <button
+            className={isCameraModeOn ? 'camera-button is-on' : 'camera-button'}
+            aria-pressed={isCameraModeOn}
+            aria-label="Camera mode"
+            title="Camera mode (C): drags only move the camera. Hold it, or Space, for a moment of it; drag it to turn the camera"
+            // A tap switches camera mode on or off, a hold gives it while held, a drag turns the camera like a joystick.
+            onPointerDown={(event) => {
+              event.currentTarget.setPointerCapture(event.pointerId);
+              cameraButtonPress.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastY: event.clientY, time: performance.now(), hasDragged: false };
+              setIsCameraHeld(true);
+            }}
+            onPointerMove={(event) => {
+              const press = cameraButtonPress.current;
+              if (!press || press.pointerId !== event.pointerId) return;
+              if (!press.hasDragged && Math.hypot(event.clientX - press.startX, event.clientY - press.startY) < SECOND_FINGER_HANDOVER_PIXELS) return;
+              press.hasDragged = true;
+              steerCamera({ turnDegrees: -(event.clientX - press.lastX) * CAMERA_BUTTON_DEGREES_PER_PIXEL, tiltDegrees: (event.clientY - press.lastY) * CAMERA_BUTTON_DEGREES_PER_PIXEL });
+              press.lastX = event.clientX;
+              press.lastY = event.clientY;
+            }}
+            onPointerUp={() => {
+              const press = cameraButtonPress.current;
+              cameraButtonPress.current = null;
+              setIsCameraHeld(false);
+              if (press && !press.hasDragged && performance.now() - press.time < CAMERA_BUTTON_TAP_MILLISECONDS) setIsCameraModeOn(!isCameraModeOn);
+            }}
+            onPointerCancel={() => {
+              cameraButtonPress.current = null;
+              setIsCameraHeld(false);
+            }}
+            // Enter or Space on the focused button; a pointer is handled above.
+            onClick={(event) => {
+              if (event.detail === 0) setIsCameraModeOn(!isCameraModeOn);
+            }}
+          >
+            <Icon name="camera" />
+          </button>
+        )}
         {touchPick && !isCleanView && <TouchForm characters={characters} pick={touchPick} onChange={setTouchPick} onTouch={() => runTouch(touchPick)} onCancel={() => setTouchPick(null)} />}
         {touchMessage && !touchPick && !isCleanView && (
           <div className="stage-notice" role="status">
@@ -987,6 +1168,15 @@ export function App() {
             setIsPencilOnly(isOn);
             try {
               localStorage.setItem(PENCIL_ONLY_STORAGE_KEY, isOn ? 'yes' : 'no');
+            } catch {
+              // Only a convenience; the setting still works for this visit.
+            }
+          }}
+          isTrackpadSwipe={isTrackpadSwipe}
+          onChangeTrackpadSwipe={(isOn) => {
+            setIsTrackpadSwipe(isOn);
+            try {
+              localStorage.setItem(TRACKPAD_SWIPE_STORAGE_KEY, isOn ? 'yes' : 'no');
             } catch {
               // Only a convenience; the setting still works for this visit.
             }

@@ -7,6 +7,7 @@
  * so straight lines bow outward. Its angle (100°–160° from corner to corner, 150° unless set) says how strong the bend
  * is: the corners see half of it off-axis. The app bends a very wide normal picture into it;
  * the CLI ray tracer shoots fisheye rays directly. Both use fisheyeRay() below.
+ * steerView() moves a view the way the camera keys, the camera button and a trackpad swipe do.
  * Run the checks: npm test
  */
 
@@ -41,6 +42,20 @@ export const DEFAULT_FISHEYE_DEGREES = 150;
 export const MIN_FISHEYE_DEGREES = 100;
 // Wider, the app's very wide source picture goes too soft at the edges.
 export const MAX_FISHEYE_DEGREES = 160;
+// Straight above or below the target the turn direction flips, so tilting stops this short of it.
+const MIN_TILT_FROM_POLE_DEGREES = 2;
+const MIN_VIEW_DISTANCE = 0.05;
+
+// turnDegrees: the camera circles to its right around the target; tiltDegrees: it rises over it.
+// slideAcross and slideUp: the camera and the target move together, as a share of how far the camera is from the target.
+// zoom: how much nearer the camera gets (0.2 = a fifth of the way in; negative backs off).
+export interface ViewSteer {
+  turnDegrees?: number;
+  tiltDegrees?: number;
+  slideAcross?: number;
+  slideUp?: number;
+  zoom?: number;
+}
 // #endregion
 
 // #region Main flow
@@ -94,5 +109,29 @@ export function normalizeView(data: Partial<CameraView>): CameraView | null {
   const fisheyeDegrees = Math.round(clampFisheyeDegrees(data.fisheyeDegrees));
   if (fisheyeDegrees !== DEFAULT_FISHEYE_DEGREES) view.fisheyeDegrees = fisheyeDegrees;
   return view;
+}
+export function steerView(view: CameraView, steer: ViewSteer): CameraView {
+  const offset = view.position.map((value, axis) => value - view.target[axis]);
+  const distance = Math.hypot(...offset);
+  if (distance < 1e-9) return view;
+
+  // Seen from above, angle 0 looks from +Z toward the target; it grows as the camera circles toward +X.
+  const around = Math.atan2(offset[0], offset[2]) + ((steer.turnDegrees ?? 0) * Math.PI) / 180;
+  const minimumPolar = (MIN_TILT_FROM_POLE_DEGREES * Math.PI) / 180;
+  const polar = Math.min(Math.PI - minimumPolar, Math.max(minimumPolar, Math.acos(offset[1] / distance) - ((steer.tiltDegrees ?? 0) * Math.PI) / 180));
+  const newDistance = Math.max(MIN_VIEW_DISTANCE, distance * (1 - (steer.zoom ?? 0)));
+  const newOffset = [newDistance * Math.sin(polar) * Math.sin(around), newDistance * Math.cos(polar), newDistance * Math.sin(polar) * Math.cos(around)];
+
+  // The camera's right and up, from where it now looks: right is level, up is square to the line of sight.
+  const forward = newOffset.map((value) => -value / newDistance);
+  const right = [-forward[2], 0, forward[0]];
+  const rightLength = Math.hypot(...right) || 1;
+  const rightUnit = right.map((value) => value / rightLength);
+  const upUnit = [rightUnit[1] * forward[2] - rightUnit[2] * forward[1], rightUnit[2] * forward[0] - rightUnit[0] * forward[2], rightUnit[0] * forward[1] - rightUnit[1] * forward[0]];
+  const slide = upUnit.map((value, axis) => (rightUnit[axis] * (steer.slideAcross ?? 0) + value * (steer.slideUp ?? 0)) * distance);
+
+  const target = view.target.map((value, axis) => value + slide[axis]) as Vec3;
+  const position = target.map((value, axis) => value + newOffset[axis]) as Vec3;
+  return { ...view, position, target };
 }
 // #endregion

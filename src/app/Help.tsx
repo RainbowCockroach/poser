@@ -19,9 +19,10 @@ const POINTER_ROWS: { action: string; mouse: string; touch: string }[] = [
   { action: 'Reset, copy, pin a part', mouse: 'Right-click it', touch: 'Hold it still for a moment' },
   { action: 'Make a part touch another', mouse: 'Select it, press "Touch…", pick the other part from the list or click it', touch: 'The same, or drag a hand close until the part lights up' },
   { action: 'Hold hands', mouse: 'Touch a hand to another character\'s hand', touch: 'The same' },
-  { action: 'Turn the camera', mouse: 'Drag empty space, or middle-drag or Alt-drag anywhere', touch: 'Drag empty space' },
-  { action: 'Slide the camera', mouse: 'Right-drag', touch: 'Drag with two fingers' },
+  { action: 'Turn the camera', mouse: 'Drag empty space, or hold Space and drag anywhere (or middle-drag, Alt-drag)', touch: 'Drag empty space, or drag the camera button' },
+  { action: 'Slide the camera', mouse: 'Right-drag (Space too)', touch: 'Drag with two fingers, even over a character' },
   { action: 'Zoom', mouse: 'Scroll wheel, toward the pointer', touch: 'Pinch' },
+  { action: 'Only move the camera, never the scene', mouse: 'Hold Space, or press C or the camera button (bottom left) to stay in camera mode', touch: 'Tap the camera button; or hold it with a thumb while dragging with another finger' },
   { action: 'Look closer at a part', mouse: 'Double-click it', touch: 'Double-tap it' },
   { action: 'See everyone', mouse: 'Double-click empty space', touch: 'Double-tap empty space' },
 ];
@@ -29,6 +30,10 @@ const POINTER_ROWS: { action: string; mouse: string; touch: string }[] = [
 const KEY_ROWS: { keys: string[]; action: string }[] = [
   { keys: ['Ctrl/⌘ Z'], action: 'Undo (add Shift to redo)' },
   { keys: ['F'], action: 'Focus: bring the selected part, character, prop or light to the middle (Shift F: see everyone)' },
+  { keys: ['Space'], action: 'Hold for camera mode: drags only move the camera' },
+  { keys: ['C'], action: 'Camera mode on or off' },
+  { keys: ['W', 'A', 'S', 'D'], action: 'Tilt and turn the camera 15° around what it looks at (hold to keep turning; Shift: slide it)' },
+  { keys: ['Q', 'E'], action: 'Camera back and closer' },
   { keys: ['1', '2', '3', '4'], action: 'See the character from its front, side, back, three-quarter' },
   { keys: ['R'], action: 'Reset the selected part (Shift R: the whole pose)' },
   { keys: ['M'], action: 'Copy the arm or leg of the selected part onto the other side' },
@@ -50,11 +55,13 @@ const KEY_ROWS: { keys: string[]; action: string }[] = [
 interface HelpProps {
   isPencilOnly: boolean;
   onChangePencilOnly: (isOn: boolean) => void;
+  isTrackpadSwipe: boolean;
+  onChangeTrackpadSwipe: (isOn: boolean) => void;
   onClose: () => void;
   onHideControls: () => void;
 }
 
-export function Help({ isPencilOnly, onChangePencilOnly, onClose, onHideControls }: HelpProps) {
+export function Help({ isPencilOnly, onChangePencilOnly, isTrackpadSwipe, onChangeTrackpadSwipe, onClose, onHideControls }: HelpProps) {
   return (
     <div className="help-backdrop" onClick={onClose}>
       <div className="help" role="dialog" aria-label="Shortcuts" onClick={(event) => event.stopPropagation()}>
@@ -100,6 +107,10 @@ export function Help({ isPencilOnly, onChangePencilOnly, onClose, onHideControls
         <label className="check">
           <input type="checkbox" checked={isPencilOnly} onChange={(event) => onChangePencilOnly(event.target.checked)} />
           Only the pencil poses; fingers just move the camera (for a tablet with a pen)
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={isTrackpadSwipe} onChange={(event) => onChangeTrackpadSwipe(event.target.checked)} />
+          Trackpad: a two-finger swipe turns the camera (Shift: slides it), a pinch zooms; a mouse wheel then turns it too
         </label>
         <div className="row">
           <button onClick={onHideControls}>Hide the controls</button>

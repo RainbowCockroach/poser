@@ -54,7 +54,7 @@ export function Handles({ character, selectedControl, isPencilOnly, onTwist, onM
 
   // Turning follows the pointer's angle around the ring's middle on screen, so a drag along the ring feels like turning a dial.
   const startTwist = (event: ThreeEvent<PointerEvent>, control: string, motion: string, center: Vector3, axis: Vector3) => {
-    if (event.nativeEvent.button !== 0 || (isPencilOnly && event.nativeEvent.pointerType === 'touch')) return;
+    if (event.nativeEvent.button !== 0 || event.nativeEvent.altKey || (isPencilOnly && event.nativeEvent.pointerType === 'touch')) return;
     event.stopPropagation();
     const bounds = canvas.getBoundingClientRect();
     const projectedPoint = center.clone().project(camera);
