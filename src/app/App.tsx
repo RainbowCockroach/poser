@@ -958,7 +958,9 @@ export function App() {
       if (first.hasMoved) return;
       // Every drag (body, handles, props, lights) ends on a pointercancel and switches the camera controls back on.
       window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: firstId, pointerType: 'touch' }));
-      // The camera may have skipped the first press while a grab had it switched off; this press makes it count that finger.
+      // The camera counts a repeated press twice and breaks until reload, and a grab may have hidden the first one from it:
+      // so it lets go of that finger (only its own document listener hears this), then counts it again exactly once.
+      document.dispatchEvent(new PointerEvent('pointerup', { pointerId: firstId, pointerType: 'touch', isPrimary: true, clientX: first.x, clientY: first.y }));
       first.canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: firstId, pointerType: 'touch', isPrimary: true, bubbles: true, clientX: first.x, clientY: first.y }));
       console.log('Second finger on the stage: the camera takes both');
     };
