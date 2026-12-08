@@ -15,7 +15,7 @@ import { Canvas, events as pointerEvents, useFrame, useThree } from '@react-thre
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { FISHEYE_SHADER, fisheyeView, sourceFieldOfViewDegrees, sourceSharpnessScale, toSourcePointer, updateFisheyeView } from './fisheyeView';
 import { Grid, Html, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
-import { Box3, HalfFloatType, MOUSE, ShaderMaterial, UniformsUtils, WebGLRenderTarget, PerspectiveCamera as ThreePerspectiveCamera, Vector2, Vector3 } from 'three';
+import { Box3, HalfFloatType, Mesh, MOUSE, Plane, Raycaster, ShaderMaterial, UniformsUtils, WebGLRenderTarget, PerspectiveCamera as ThreePerspectiveCamera, Vector2, Vector3 } from 'three';
 import { Mannequin } from './Mannequin';
 import { Panel, type Mode, type ViewName } from './Panel';
 import type { ObjectRef } from './Outliner';
@@ -183,6 +183,8 @@ export function App() {
   const [selectedLightId, setSelectedLightId] = useState<string | null>(null);
   // "Point at…" on a light's card: the next press on the stage turns this light toward it.
   const [aimingLightId, setAimingLightId] = useState<string | null>(null);
+  // "Point at…" in the camera card: the next press on the stage turns the camera to look there.
+  const [isAimingCamera, setIsAimingCamera] = useState(false);
   const [selectedPropId, setSelectedPropId] = useState<string | null>(null);
   const [isFrontView, setIsFrontView] = useState(false);
   // Pinned hands and feet per character; part of the editing, not of the scene file.
@@ -279,6 +281,10 @@ export function App() {
   latestSteerCamera.current = steerCamera;
 
   const [mode, setMode] = useState<Mode>('pose');
+  // Leaving the camera card puts "Point at…" away, so a later click on the stage doesn't turn the camera.
+  useEffect(() => {
+    if (mode !== 'camera') setIsAimingCamera(false);
+  }, [mode]);
   const [isPhoneLayout, setIsPhoneLayout] = useState(() => matchMedia(PHONE_LAYOUT_QUERY).matches);
   // The shaping mode (BodyShaping.tsx) shows only this character; the rest of the interface hides.
   const [shapingId, setShapingId] = useState<string | null>(null);
@@ -590,9 +596,9 @@ export function App() {
   };
 
   // The selected character seen from its own front, its left side, its back, or between front and side.
-  const lookFrom = (view: ViewName) => {
-    if (!selected) return;
-    const heading = ((selected.pose.joints?.pelvis?.turn ?? 0) * Math.PI) / 180;
+  const lookFrom = (view: ViewName, character = selected) => {
+    if (!character) return;
+    const heading = ((character.pose.joints?.pelvis?.turn ?? 0) * Math.PI) / 180;
     const facing = new Vector3(Math.sin(heading), 0, Math.cos(heading));
     const itsLeft = new Vector3(Math.cos(heading), 0, -Math.sin(heading));
     const threeQuarter = (THREE_QUARTER_DEGREES * Math.PI) / 180;
@@ -602,7 +608,7 @@ export function App() {
       back: facing.clone().negate(),
       'three-quarter': facing.clone().multiplyScalar(Math.cos(threeQuarter)).addScaledVector(itsLeft, Math.sin(threeQuarter)).setY(0.25).normalize(),
     }[view];
-    frame(bonePoints(selected), direction);
+    frame(bonePoints(character), direction);
   };
   const frameAll = () => frame(characters.filter((character) => !character.isHidden).flatMap((character) => bonePoints(character)));
 
@@ -945,6 +951,12 @@ export function App() {
             onMoveLight={(id, position, gestureKey) => changeScene((state) => ({ ...state, lights: state.lights.map((light) => (light.id === id ? { ...light, position } : light)) }), gestureKey)}
             onAimLight={(id, aim, gestureKey) => changeScene((state) => ({ ...state, lights: state.lights.map((light) => (light.id === id ? { ...light, ...aim } : light)) }), gestureKey)}
             aimingLightId={aimingLightId}
+            isAimingCamera={isAimingCamera && mode === 'camera'}
+            onAimCamera={(point) => {
+              const view = cameraView.current;
+              if (view) goToView({ ...view, target: point });
+            }}
+            onStopAimingCamera={() => setIsAimingCamera(false)}
             onStopAimingLight={() => setAimingLightId(null)}
             onMoveProp={(id, position, gestureKey) => changeScene((state) => ({ ...state, sceneProps: state.sceneProps.map((prop) => (prop.id === id ? { ...prop, position } : prop)) }), gestureKey)}
             onTurnProp={(id, turn, gestureKey) => changeScene((state) => ({ ...state, sceneProps: state.sceneProps.map((prop) => (prop.id === id ? { ...prop, turn } : prop)) }), gestureKey)}
@@ -1213,7 +1225,9 @@ export function App() {
         onChangeProps={(update, key) => changeScene((state) => ({ ...state, sceneProps: update(state.sceneProps) }), key)}
         mode={mode}
         onChangeMode={setMode}
-        onLookFrom={lookFrom}
+        onLookFrom={(view, characterId) => lookFrom(view, characters.find((character) => character.id === characterId))}
+        isAimingCamera={isAimingCamera}
+        onStartAimingCamera={() => setIsAimingCamera(!isAimingCamera)}
         onFrameAll={frameAll}
         isFrontView={isFrontView}
         onToggleFrontView={() => setIsFrontView(!isFrontView)}
@@ -1300,6 +1314,9 @@ interface StageProps {
   onMoveLight: (id: string, position: Vec3, gestureKey: string) => void;
   onAimLight: (id: string, aim: { turn: number; tilt: number }, gestureKey: string) => void;
   aimingLightId: string | null;
+  isAimingCamera: boolean;
+  onAimCamera: (point: Vec3) => void;
+  onStopAimingCamera: () => void;
   onStopAimingLight: () => void;
   onMoveProp: (id: string, position: Vec3, gestureKey: string) => void;
   onTurnProp: (id: string, turn: number, gestureKey: string) => void;
@@ -1533,6 +1550,46 @@ function Stage(props: StageProps) {
     reportCamera();
   }, [props.cameraJump, camera]);
   useEffect(reportCamera, [camera, isFrontView]);
+
+  // "Point at…" for the camera: the next press on the stage looks at the first surface under it (or the floor). Esc cancels.
+  useEffect(() => {
+    if (!props.isAimingCamera) return;
+    const canvas = renderer.domElement;
+    const handlePress = (event: PointerEvent) => {
+      if (event.target !== canvas) return;
+      event.stopPropagation();
+      event.preventDefault();
+      const bounds = canvas.getBoundingClientRect();
+      const pointer = new Vector2(((event.clientX - bounds.left) / bounds.width) * 2 - 1, -((event.clientY - bounds.top) / bounds.height) * 2 + 1);
+      const raycaster = new Raycaster();
+      raycaster.setFromCamera(toSourcePointer(pointer), camera);
+      let point: Vector3 | null = null;
+      for (const hit of raycaster.intersectObjects(threeScene.children, true)) {
+        if (!(hit.object instanceof Mesh) || hit.object.userData.isHandle || hit.object.userData.isGrabArea) continue;
+        // Editing overlays (rings, arrows) are drawn over everything; they are not surfaces.
+        if (!Array.isArray(hit.object.material) && hit.object.material.depthTest === false) continue;
+        let isVisible = true;
+        hit.object.traverseAncestors((ancestor) => (isVisible &&= ancestor.visible));
+        if (!isVisible || !hit.object.visible) continue;
+        point = hit.point;
+        break;
+      }
+      point ??= raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), 0), new Vector3());
+      if (point) props.onAimCamera(point.toArray().map((value) => Math.round(value * 1000) / 1000) as Vec3);
+      props.onStopAimingCamera();
+    };
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') props.onStopAimingCamera();
+    };
+    window.addEventListener('pointerdown', handlePress, true);
+    window.addEventListener('keydown', handleKey);
+    canvas.style.cursor = 'crosshair';
+    return () => {
+      window.removeEventListener('pointerdown', handlePress, true);
+      window.removeEventListener('keydown', handleKey);
+      canvas.style.cursor = '';
+    };
+  }, [props.isAimingCamera, camera]);
 
   // Runs after React has hidden the helpers, renders one sharper frame by hand and saves it.
   useEffect(() => {

@@ -15,7 +15,7 @@ import { CONTROLS, copyLimbToOtherSide, mirrorPose, type Pose, type PoseFile } f
 import { dropToFloor, type Pin } from '../core/reach';
 import { MAX_SHARE_LINK_LENGTH, packForLink, readShareHash, shareLink, unpackFromLink, type SharedKind } from '../core/share';
 import { applyFingers, HAND_SHAPES, type HandShapeFile, type HandSide } from '../core/hands';
-import { buildRig, DEFAULT_PROFILE, normalizeProfile, type CharacterProfile } from '../core/rig';
+import { buildRig, DEFAULT_PROFILE, normalizeProfile, type CharacterProfile, type Vec3 } from '../core/rig';
 import { aimToward, DEFAULT_LIGHTS, LIGHT_KINDS, LIGHT_PRESETS, lightDirection, MAX_BRIGHTNESS, MAX_REACH, newLight, type LightKind, type SceneLight } from '../core/lights';
 import { newProp, PROP_KINDS, propBoxes, MAX_PROP_SIZE, MIN_PROP_SIZE, type PropKind } from '../core/props';
 import type { PropEntry } from './Props';
@@ -58,6 +58,13 @@ const SHOW_MORE_STORAGE_KEY = 'poser.showMore';
 const MESSAGE_MILLISECONDS = 5000;
 // Only so nothing gets lost far off the stage; F still brings any selected object back into view.
 const MAX_PLACE_METERS = 100;
+// The camera card reads the live camera this often, so it follows a drag on the stage or the camera keys.
+const CAMERA_CARD_REFRESH_MILLISECONDS = 150;
+// Straight up or down the turn is lost, so the tilt stops just short of it.
+const MAX_CAMERA_TILT_DEGREES = 89;
+// A camera moves across rooms, not centimeters: its + and − buttons step 10 cm, a big step 50 cm.
+const CAMERA_STEP_METERS = 0.1;
+const CAMERA_BIG_STEP_METERS = 0.5;
 // Where the camera looks when it looks through a light, along the light's middle ray.
 const LOOK_THROUGH_TARGET_METERS = 2;
 // "Select" lists every part, for hands and other parts hidden behind other bodies in a crowded scene.
@@ -111,7 +118,7 @@ interface PanelProps {
   getCameraView: () => CameraView | null;
   onGoToView: (view: CameraView) => void;
   onChangeViews: (update: (views: CameraView[]) => CameraView[], key: string) => void;
-  onLookFrom: (view: ViewName) => void;
+  onLookFrom: (view: ViewName, characterId: string) => void;
   onFrameAll: () => void;
   isFrontView: boolean;
   onToggleFrontView: () => void;
@@ -145,6 +152,8 @@ interface PanelProps {
   onShowLight: (id: string) => void;
   aimingLightId: string | null;
   onStartAimingLight: (id: string) => void;
+  isAimingCamera: boolean;
+  onStartAimingCamera: () => void;
   isFisheye: boolean;
   onToggleFisheye: () => void;
   fisheyeDegrees: number;
@@ -1010,29 +1019,70 @@ function PropCard({ prop, onChangeProps, onToggleLock, onRemoveObject }: PanelPr
   );
 }
 
-function CameraEditor({ views, lensMm, onChangeLens, getCameraView, onGoToView, onChangeViews, onLookFrom, onFrameAll, isFrontView, onToggleFrontView, selected, lights, background, isFisheye, onToggleFisheye, fisheyeDegrees, onChangeFisheyeDegrees }: PanelProps) {
+function CameraEditor({ views, lensMm, onChangeLens, getCameraView, onGoToView, onChangeViews, onLookFrom, onFrameAll, isFrontView, onToggleFrontView, selected, characters, lights, background, isFisheye, onToggleFisheye, fisheyeDegrees, onChangeFisheyeDegrees, isAimingCamera, onStartAimingCamera }: PanelProps) {
+  // The camera is moved on the stage too (drags, keys), which doesn't re-render the panel; the card keeps up by reading it.
+  const [view, setView] = useState(getCameraView);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const live = getCameraView();
+      setView((shown) => (JSON.stringify(shown) === JSON.stringify(live) ? shown : live));
+    }, CAMERA_CARD_REFRESH_MILLISECONDS);
+    return () => window.clearInterval(timer);
+  }, [getCameraView]);
+  const [framedId, setFramedId] = useState(selected?.id ?? characters[0]?.id ?? '');
+  const framed = characters.find((character) => character.id === framedId) ?? selected ?? characters[0];
+
+  // Set at once as well, so a slider doesn't jump back to the old value until the next read.
+  const moveTo = (next: CameraView) => {
+    setView(next);
+    onGoToView(next);
+  };
+  const aim = view ? aimToward(view.position, view.target) : { turn: 0, tilt: 0 };
+  // Moving keeps the direction it looks in: what it looks at moves along.
+  const setPlace = (axis: number, value: number) => {
+    if (!view) return;
+    const shift = value - view.position[axis];
+    moveTo({ ...view, position: view.position.map((current, index) => (index === axis ? value : current)) as Vec3, target: view.target.map((current, index) => (index === axis ? current + shift : current)) as Vec3 });
+  };
+  // Turning and tilting swing the view around the camera itself, like a camera on a tripod.
+  const setAim = (turn: number, tilt: number) => {
+    if (!view) return;
+    const distance = Math.hypot(...view.target.map((value, axis) => value - view.position[axis]));
+    const direction = lightDirection({ turn, tilt: Math.max(-MAX_CAMERA_TILT_DEGREES, Math.min(MAX_CAMERA_TILT_DEGREES, tilt)) });
+    moveTo({ ...view, target: view.position.map((value, axis) => value + direction[axis] * distance) as Vec3 });
+  };
+
   return (
     <>
-      <p className="hint">{selected ? `Look at ${selected.profile.name} from:` : 'Look from:'}</p>
-      <div className="row">
-        {VIEW_BUTTONS.map(({ view, label, key }) => (
-          <button key={view} disabled={!selected} onClick={() => onLookFrom(view)} title={`Key ${key}`}>
-            {label}
-          </button>
-        ))}
-      </div>
-      <div className="row">
-        <button onClick={onFrameAll} title="Key Shift F, or double-click empty space">
-          See everyone
-        </button>
-        <button className={isFrontView ? 'is-active' : ''} aria-pressed={isFrontView} onClick={onToggleFrontView} title="A flat view with no perspective, to line up a reference image">
-          Flat front view
-        </button>
-      </div>
+      {isFrontView ? (
+        <p className="hint">Flat view is on: it looks straight at the selected character. Turn it off under Lens to place the camera anywhere.</p>
+      ) : (
+        view && (
+          <>
+            <p className="hint">Move and aim the camera here, like a light. On the stage: hold Space and drag, or W A S D.</p>
+            <div className="row">
+              <button className={isAimingCamera ? 'is-active' : ''} onClick={onStartAimingCamera} title="Then click anywhere on the stage: the floor, a prop, a body (Esc cancels). The camera stays where it is and turns to look there">
+                {isAimingCamera ? 'Click the stage…' : 'Point at…'}
+              </button>
+              <button onClick={() => setAim(aim.turn, 0)} title="Tilt to level, so upright lines stay upright">
+                Level
+              </button>
+            </div>
+            <PlaceRuler label="Left / right" fineStep={CAMERA_STEP_METERS} bigStep={CAMERA_BIG_STEP_METERS} value={view.position[0]} onChange={(x) => setPlace(0, x)} />
+            <PlaceRuler label="Back / front" fineStep={CAMERA_STEP_METERS} bigStep={CAMERA_BIG_STEP_METERS} value={view.position[2]} onChange={(z) => setPlace(2, z)} />
+            <PlaceRuler label="Up / down" fineStep={CAMERA_STEP_METERS} bigStep={CAMERA_BIG_STEP_METERS} value={view.position[1]} onChange={(y) => setPlace(1, y)} />
+            <Slider label="Turn" unit="°" min={-180} max={180} step={1} value={aim.turn} onChange={(turn) => setAim(turn, aim.tilt)} />
+            <Slider label="Tilt" unit="°" min={-MAX_CAMERA_TILT_DEGREES} max={MAX_CAMERA_TILT_DEGREES} step={1} value={aim.tilt} onChange={(tilt) => setAim(aim.turn, tilt)} />
+          </>
+        )
+      )}
       <h3>Lens</h3>
       <div className="row">
         <button className={isFisheye ? 'is-active' : ''} aria-pressed={isFisheye} onClick={onToggleFisheye} title="A very wide lens that bows straight lines outward, for dramatic close shots">
           Fisheye {isFisheye ? 'on' : 'off'}
+        </button>
+        <button className={isFrontView ? 'is-active' : ''} aria-pressed={isFrontView} onClick={onToggleFrontView} title="No perspective, straight at the selected character's front: to line up a reference image">
+          Flat view {isFrontView ? 'on' : 'off'}
         </button>
       </div>
       {isFisheye ? (
@@ -1049,7 +1099,7 @@ function CameraEditor({ views, lensMm, onChangeLens, getCameraView, onGoToView, 
                 key={preset.lensMm}
                 label={preset.label}
                 isActive={Math.round(lensMm) === preset.lensMm}
-                request={selected ? { ...scenePicture(selected, lights, background), lensMm: preset.lensMm, view: 'front', focus: 'portrait' } : null}
+                request={framed ? { ...scenePicture(framed, lights, background), lensMm: preset.lensMm, view: 'front', focus: 'portrait' } : null}
                 onClick={() => onChangeLens(preset.lensMm)}
               />
             ))}
@@ -1085,6 +1135,33 @@ function CameraEditor({ views, lensMm, onChangeLens, getCameraView, onGoToView, 
         </div>
       )}
       <p className="hint">Saved scenes and share links open from the angle you leave the camera at.</p>
+      <h3>Frame a character</h3>
+      {characters.length > 0 && (
+        <div className="row">
+          <label className="field">
+            <span>Look at</span>
+            <select value={framed?.id ?? ''} onChange={(event) => setFramedId(event.target.value)}>
+              {characters.map((character) => (
+                <option key={character.id} value={character.id}>
+                  {character.profile.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+      <div className="row">
+        {VIEW_BUTTONS.map(({ view: viewName, label, key }) => (
+          <button key={viewName} disabled={!framed} onClick={() => framed && onLookFrom(viewName, framed.id)} title={`From the character's ${label.toLowerCase()} (key ${key} looks at the selected character)`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="row">
+        <button onClick={onFrameAll} title="Key Shift F, or double-click empty space">
+          See everyone
+        </button>
+      </div>
     </>
   );
 }
@@ -1284,12 +1361,12 @@ interface SliderProps {
 }
 
 // A place on the stage has no ends: − / + in centimeters, the ruler in 5 cm steps, or tap the number to type one.
-function PlaceRuler({ label, min = -MAX_PLACE_METERS, value, onChange }: { label: string; min?: number; value: number; onChange: (value: number) => void }) {
+function PlaceRuler({ label, min = -MAX_PLACE_METERS, fineStep = 0.01, bigStep = 0.05, value, onChange }: { label: string; min?: number; fineStep?: number; bigStep?: number; value: number; onChange: (value: number) => void }) {
   return (
     <div className="place-ruler">
       <span>{label}</span>
       <AdjustRow
-        adjustable={{ key: label, label, chipLabel: label, min, max: MAX_PLACE_METERS, fineStep: 0.01, bigStep: 0.05, value, text: `${value.toFixed(2)} m`, onChange }}
+        adjustable={{ key: label, label, chipLabel: label, min, max: MAX_PLACE_METERS, fineStep, bigStep, value, text: `${value.toFixed(2)} m`, onChange }}
         endButton={null}
       />
     </div>
