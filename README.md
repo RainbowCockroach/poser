@@ -50,6 +50,9 @@ npm run poser -- help   # CLI for agents: render, touch, check, pose (see AGENTS
   spot's or sun's ray over the floor, a prop or a body to point it there. Its card also has "Point at…" (click
   anything on the stage), "From my view" (the light jumps to the camera), "Look through" and exact numbers;
   "Show on stage" brings an off-screen light into view.
+- Groups: Shift-, Ctrl- or ⌘-click rows in the objects list (or "Pick" on phones), then "Group" (Ctrl/⌘ G). The group
+  is a folder in the list with its own eye and lock; selected, it gets one move handle to slide, lift and turn all of
+  it. Pick a group with other rows to add them to it; "Ungroup" (Ctrl/⌘ Shift G) keeps the objects. CLI: `group`.
 - The eye in the objects list hides an object (a hidden light is off). Focus (card button, F, or double-click a row)
   brings the selected object to the middle of the view.
 - Camera: "Fisheye" bends the picture like a fisheye lens (strongest up close); its angle slider goes from a mild

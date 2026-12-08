@@ -1464,6 +1464,88 @@ select,
   color: var(--muted);
 }
 
+.outliner-row.is-member {
+  padding-left: 18px;
+}
+
+.outliner-folder.is-hidden .outliner-row.is-member {
+  opacity: 0.5;
+}
+
+.outliner-row.is-picked {
+  background: var(--accent-soft);
+}
+
+.outliner-name > .icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+
+.outliner-fold {
+  padding: 4px 0 4px 4px;
+  opacity: 1;
+}
+
+.outliner-check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--muted);
+  border-radius: 4px;
+}
+
+.outliner-check .icon {
+  width: 12px;
+  height: 12px;
+  color: var(--accent);
+}
+
+.outliner-picks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.outliner-picks span {
+  flex: 1;
+  padding-left: 6px;
+  color: var(--muted);
+}
+
+.outliner-picks button,
+.outliner-pick {
+  padding: 4px 10px;
+}
+
+.group-members {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 8px 0;
+}
+
+.group-member {
+  display: flex;
+  align-items: center;
+}
+
+.group-member-name {
+  flex: 1;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border: none;
+  background: transparent;
+}
+
 .card-tabs {
   display: flex;
   gap: 4px;

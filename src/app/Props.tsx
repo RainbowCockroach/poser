@@ -21,6 +21,7 @@ export interface PropEntry extends SceneProp {
   // Locked props ignore the pointer, so they can't be picked or dragged by accident.
   isLocked?: boolean;
   isHidden?: boolean;
+  groupId?: string;
 }
 
 interface PropMeshesProps {

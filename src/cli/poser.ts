@@ -1,6 +1,6 @@
 /*
  * Poser for agents and scripts: render a scene to PNG, find overlapping body parts, make parts touch,
- * apply poses and drop characters to the floor, editing ".scene.json" files in place.
+ * apply poses and drop characters to the floor, group objects and move groups, editing ".scene.json" files in place.
  * The same commands run from the shell or as a local MCP server ("poser mcp", stdio), so Claude can
  * look at a render (the image comes back in the tool result) and fix the pose it sees.
  * Run: node src/cli/poser.ts help        (Node 22.18+ runs this TypeScript directly)
@@ -21,16 +21,25 @@ import { MAX_SHARE_LINK_LENGTH } from '../core/share.ts';
 import { applyFingers, HAND_SHAPES, type HandShapeFile, type HandSide } from '../core/hands.ts';
 import { DEFAULT_FISHEYE_DEGREES, normalizeView, type CameraView } from '../core/camera.ts';
 import { newProp, normalizeProp, PROP_KINDS, propBoxes, type PropKind, type SceneProp } from '../core/props.ts';
+import { characterPlacement, groupNameOf, groupPivot, movePlacement, normalizeGroups, placeCharacter, uniqueGroupName, type Placement, type SceneGroup } from '../core/groups.ts';
 import { renderScene, VIEWS, type View } from './render.ts';
 import { encodePng } from './png.ts';
 // #endregion
 
 // #region Types and config
+// An object's own flags; a group's "hidden" and "locked" cover its members on top of these.
+interface ObjectFlags {
+  locked?: boolean;
+  hidden?: boolean;
+  group?: string;
+}
+
 interface SceneFile {
   format: 'poser.scene/1';
-  characters: { profile: CharacterProfile; pose: Pose; locked?: boolean; hidden?: boolean }[];
-  props?: (SceneProp & { locked?: boolean; hidden?: boolean })[];
-  lights?: (SceneLight & { locked?: boolean; hidden?: boolean })[];
+  characters: ({ profile: CharacterProfile; pose: Pose } & ObjectFlags)[];
+  props?: (SceneProp & ObjectFlags)[];
+  lights?: (SceneLight & ObjectFlags)[];
+  groups?: SceneGroup[];
   background?: string;
   camera?: CameraView;
   views?: CameraView[];
@@ -51,7 +60,7 @@ interface Command {
   run: (args: Arguments) => CommandResult;
 }
 
-const VERSION = '0.8.0';
+const VERSION = '0.9.0';
 const SITE_URL = 'https://rainbowcockroach.github.io/poser/';
 const DEFAULT_BACKGROUND = '#eef0f5';
 const POSES_FOLDER = new URL('../../poses/', import.meta.url);
@@ -95,6 +104,14 @@ const ARGUMENT_HELP: Record<string, string> = {
   shadows: 'true or false: whether the light casts shadows',
   remove: 'true to remove the light',
   size: 'width,height,depth in meters, the box the shape fills; default depends on the kind',
+  group: 'group name (made when --join names objects for a group that doesn\'t exist yet)',
+  join: 'objects to put in the group, comma separated: a character name or number, or prop:<number>, light:<name or number>, character:<name or number>',
+  leave: 'objects to take out of the group, written like --join',
+  ungroup: 'true to drop the group and keep its objects',
+  move: 'dx,dy,dz in meters: slide every member of the group by this much',
+  hide: 'true or false: hide or show the whole group (members keep their own eye)',
+  lock: 'true or false: lock or unlock the whole group',
+  rename: 'a new name for the group',
 };
 // #endregion
 
@@ -131,19 +148,19 @@ const COMMANDS: Record<string, Command> = {
           (args.focus === `hand_${side}` && new RegExp(`^(thumb|index|middle|ring|pinky)_\\d_${side}$`).test(bone)) ||
           (args.focus === `foot_${side}` && bone === `toes_${side}`) ||
           (args.focus === 'head' && bone === 'neck');
-        if (scene.characters[character].hidden) throw new Error(`${scene.characters[character].profile.name} is hidden in this scene; show it in the app first`);
+        if (isHidden(scene, scene.characters[character])) throw new Error(`${scene.characters[character].profile.name} is hidden in this scene; show it in the app first`);
         // Hidden characters aren't drawn, so the focused one's place among the drawn ones counts.
-        const drawnIndex = scene.characters.slice(0, character).filter((entry) => !entry.hidden).length;
+        const drawnIndex = scene.characters.slice(0, character).filter((entry) => !isHidden(scene, entry)).length;
         focus = { character: drawnIndex, bones: rigs[character].bones.map((bone) => bone.name).filter(belongs) };
       }
 
       const started = performance.now();
       const image = renderScene(
         {
-          // Hidden objects (the app's eye in the objects list) aren't drawn; a hidden light is off.
-          characters: scene.characters.flatMap((entry, index) => (entry.hidden ? [] : [{ rig: rigs[index], pose: entry.pose }])),
-          props: scene.props?.filter((prop) => !prop.hidden),
-          lights: (scene.lights ?? DEFAULT_LIGHTS).filter((light) => !('hidden' in light && light.hidden)),
+          // Hidden objects (the app's eye in the objects list, or their group's) aren't drawn; a hidden light is off.
+          characters: scene.characters.flatMap((entry, index) => (isHidden(scene, entry) ? [] : [{ rig: rigs[index], pose: entry.pose }])),
+          props: scene.props?.filter((prop) => !isHidden(scene, prop)),
+          lights: (scene.lights ?? DEFAULT_LIGHTS).filter((light) => !isHidden(scene, light as ObjectFlags)),
           background: scene.background ?? DEFAULT_BACKGROUND,
         },
         { width, height, view, focus, lensMm, fisheye: args.fisheye === true || args.fisheye === 'true' || args.fisheye_angle !== undefined, fisheyeDegrees: args.fisheye_angle === undefined ? undefined : Number(args.fisheye_angle), camera: isPreset || focus ? undefined : { ...savedView!, lensMm: lensMm ?? savedView!.lensMm }, isTransparent: args.transparent === true || args.transparent === 'true' },
@@ -203,7 +220,7 @@ const COMMANDS: Record<string, Command> = {
       const index = characterIndex(scene, args.character);
       const otherIndex = characterIndex(scene, args.other);
       if (index === otherIndex) throw new Error('A character can\'t hold its own hand; name two characters');
-      const canMove: [boolean, boolean] = [!scene.characters[index].locked, !scene.characters[otherIndex].locked];
+      const canMove: [boolean, boolean] = [!isLocked(scene, scene.characters[index]), !isLocked(scene, scene.characters[otherIndex])];
       const result = holdHands(posed, index, otherIndex, canMove);
       scene.characters[index].pose = result.poses[0];
       scene.characters[otherIndex].pose = result.poses[1];
@@ -360,7 +377,7 @@ const COMMANDS: Record<string, Command> = {
         if (args.shadows !== 'true' && args.shadows !== 'false' && typeof args.shadows !== 'boolean') throw new Error(`--shadows needs true or false, not "${args.shadows}"`);
         light.shadows = args.shadows === true || args.shadows === 'true';
       }
-      lights[index] = { ...normalizeLight(light), ...(light.locked && { locked: true }), ...(light.hidden && { hidden: true }) };
+      lights[index] = { ...normalizeLight(light), ...(light.locked && { locked: true }), ...(light.hidden && { hidden: true }), ...(light.group && { group: light.group }) };
       scene.lights = lights;
 
       const result = lights[index];
@@ -394,6 +411,124 @@ const COMMANDS: Record<string, Command> = {
       scene.camera = camera;
       if (name) scene.views = [...(scene.views ?? []).filter((entry) => entry.name !== name), view];
       return { text: `Camera at ${camera.position.join(', ')} looking at ${camera.target.join(', ')}, ${camera.fisheye ? `${camera.fisheyeDegrees ?? DEFAULT_FISHEYE_DEGREES}° fisheye` : `${Math.round(camera.lensMm)} mm`}${name ? `, kept as "${name}"` : ''}. Wrote ${writeScene(scene, args)}` };
+    },
+  },
+
+  group: {
+    summary: 'Make a group and put objects in it (--join), take them out (--leave), slide (--move) or turn (--turn) all its members together, hide, lock, rename or ungroup it. With no option, lists its members. Edits the scene file.',
+    positional: ['scene', 'group'],
+    options: { join: 'string', leave: 'string', ungroup: 'boolean', move: 'string', turn: 'number', hide: 'string', lock: 'string', rename: 'string', out: 'string' },
+    run: (args) => {
+      const scene = readScene(args);
+      const props = scene.props ?? [];
+      const lights: NonNullable<SceneFile['lights']> = scene.lights ?? DEFAULT_LIGHTS.map((light) => ({ ...light }));
+      let groups = scene.groups ?? [];
+      const wanted = String(args.group);
+      let name = groups.find((group) => group.name.toLowerCase() === wanted.toLowerCase())?.name;
+      const lightLabel = (index: number) => {
+        const label = LIGHT_KINDS.find((entry) => entry.kind === lights[index].kind)!.label;
+        const count = lights.slice(0, index + 1).filter((other) => other.kind === lights[index].kind).length;
+        return count === 1 ? label : `${label} ${count}`;
+      };
+      // "Bush", "0", "character:Bush", "prop:1", "light:Sun 2" → the object it names.
+      const objectsOf = (list: unknown): { entry: ObjectFlags; label: string }[] =>
+        String(list).split(',').map((text) => text.trim()).filter(Boolean).map((text) => {
+          const [kind, ...restOfName] = text.includes(':') ? text.split(':') : ['character', text];
+          const reference = restOfName.join(':').trim();
+          if (kind === 'character') {
+            const index = characterIndex(scene, reference);
+            return { entry: scene.characters[index], label: scene.characters[index].profile.name };
+          }
+          if (kind === 'prop') {
+            const index = Number(reference);
+            if (!/^\d+$/.test(reference) || index >= props.length) throw new Error(`No prop "${reference}". In this scene: ${props.map((prop, number) => `${number} ${PROP_KINDS[prop.kind].label}`).join(', ') || 'none'}`);
+            return { entry: props[index], label: `prop ${index} (${PROP_KINDS[props[index].kind].label.toLowerCase()})` };
+          }
+          if (kind === 'light') {
+            const index = /^\d+$/.test(reference) && Number(reference) < lights.length ? Number(reference) : lights.findIndex((_light, number) => lightLabel(number).toLowerCase() === reference.toLowerCase());
+            if (index === -1) throw new Error(`No light "${reference}". In this scene: ${lights.map((_light, number) => `${number} ${lightLabel(number)}`).join(', ')}`);
+            if (lights[index].kind === 'sky') throw new Error('The sky light has no place in the scene, so it can\'t join a group');
+            return { entry: lights[index], label: lightLabel(index) };
+          }
+          throw new Error(`"${text}": start with character:, prop: or light: (a bare name is a character)`);
+        });
+      const notes: string[] = [];
+
+      if (args.join !== undefined) {
+        const joining = objectsOf(args.join);
+        if (!name) {
+          name = uniqueGroupName(wanted, groups.map((group) => group.name));
+          groups = [...groups, { name }];
+          notes.push(`Made group "${name}"`);
+        }
+        for (const { entry } of joining) entry.group = name;
+        notes.push(`${joining.map((object) => object.label).join(', ')} joined "${name}"`);
+      }
+      if (!name) throw new Error(`No group "${wanted}". ${groups.length > 0 ? `In this scene: ${groups.map((group) => group.name).join(', ')}` : 'This scene has no groups'}; make one with --join`);
+      const group = groups.find((entry) => entry.name === name)!;
+      const everyone: ObjectFlags[] = [...scene.characters, ...props, ...lights];
+      const isMember = (entry: ObjectFlags) => entry.group === name;
+
+      if (args.leave !== undefined) {
+        const leaving = objectsOf(args.leave).filter(({ entry }) => isMember(entry));
+        for (const { entry } of leaving) delete entry.group;
+        notes.push(leaving.length > 0 ? `${leaving.map((object) => object.label).join(', ')} left "${name}"` : 'None of those were in the group');
+      }
+
+      const move = args.move === undefined ? [0, 0, 0] : String(args.move).split(',').map(Number);
+      if (move.length !== 3 || move.some((value) => !Number.isFinite(value))) throw new Error('--move needs three numbers: dx,dy,dz');
+      const turn = args.turn === undefined ? 0 : Number(args.turn);
+      if (!Number.isFinite(turn)) throw new Error(`--turn needs a number, not "${args.turn}"`);
+      if (move.some((value) => value !== 0) || turn !== 0) {
+        const placements: Placement[] = [
+          ...scene.characters.filter(isMember).map((entry) => characterPlacement(entry.pose)),
+          ...props.filter(isMember).map((entry) => ({ position: entry.position, turn: entry.turn })),
+          ...lights.filter(isMember).map((entry) => ({ position: entry.position, turn: entry.turn })),
+        ];
+        const pivot = groupPivot(placements.map((placement) => placement.position));
+        const offset = move as [number, number, number];
+        for (const entry of scene.characters.filter(isMember)) entry.pose = placeCharacter(entry.pose, movePlacement(characterPlacement(entry.pose), pivot, offset, turn));
+        for (const entry of [...props.filter(isMember), ...lights.filter(isMember)]) Object.assign(entry, movePlacement({ position: entry.position, turn: entry.turn }, pivot, offset, turn));
+        notes.push(`Moved ${placements.length} member(s)${turn !== 0 ? ` and turned them ${turn}° around ${pivot.join(', ')}` : ''}`);
+      }
+
+      for (const flag of ['hide', 'lock'] as const) {
+        if (args[flag] === undefined) continue;
+        if (!['true', 'false'].includes(String(args[flag]))) throw new Error(`--${flag} needs true or false, not "${args[flag]}"`);
+        const field = flag === 'hide' ? 'hidden' : 'locked';
+        if (String(args[flag]) === 'true') group[field] = true;
+        else delete group[field];
+        notes.push(`"${name}" is ${String(args[flag]) === 'true' ? field : flag === 'hide' ? 'shown' : 'unlocked'}`);
+      }
+
+      if (typeof args.rename === 'string') {
+        const newName = uniqueGroupName(args.rename, groups.filter((entry) => entry !== group).map((entry) => entry.name));
+        for (const entry of everyone.filter(isMember)) entry.group = newName;
+        notes.push(`Renamed "${name}" to "${newName}"`);
+        group.name = newName;
+        name = newName;
+      }
+
+      if (args.ungroup === true || args.ungroup === 'true') {
+        for (const entry of everyone.filter(isMember)) delete entry.group;
+        groups = groups.filter((entry) => entry !== group);
+        notes.push(`Dropped group "${name}", its objects stay`);
+      }
+
+      const members = [
+        ...scene.characters.filter(isMember).map((entry) => entry.profile.name),
+        ...props.map((entry, index) => (isMember(entry) ? `prop ${index} (${PROP_KINDS[entry.kind].label.toLowerCase()})` : '')).filter(Boolean),
+        ...lights.map((entry, index) => (isMember(entry) ? lightLabel(index) : '')).filter(Boolean),
+      ];
+      // A group with nothing left in it goes away, like in the app.
+      groups = groups.filter((entry) => everyone.some((object) => object.group === entry.name));
+      scene.groups = groups;
+      if (scene.props) scene.props = props;
+      if (scene.lights || lights.some((light) => light.group)) scene.lights = lights;
+      const flags = [group.hidden && 'hidden', group.locked && 'locked'].filter(Boolean).join(', ');
+      const listing = groups.includes(group) ? `"${name}"${flags ? ` (${flags})` : ''}: ${members.join(', ') || 'empty'}` : '';
+      if (notes.length === 0) return { text: listing };
+      return { text: `${[...notes, listing].filter(Boolean).join('. ')}. Wrote ${writeScene(scene, args)}` };
     },
   },
 
@@ -514,23 +649,46 @@ function readScene(args: Arguments): SceneFile {
   if (data.format !== 'poser.scene/1' || !Array.isArray(data.characters)) throw new Error(`${path} is not a poser.scene/1 file`);
   return {
     ...data,
-    characters: data.characters.map((entry: { profile?: Partial<CharacterProfile>; pose?: Pose }) => ({ ...entry, profile: normalizeProfile(entry.profile ?? {}), pose: entry.pose ?? {} })),
+    characters: data.characters.map((entry: { profile?: Partial<CharacterProfile>; pose?: Pose } & ObjectFlags) => ({ ...entry, group: undefined, ...flagsOf(entry), profile: normalizeProfile(entry.profile ?? {}), pose: entry.pose ?? {} })),
     camera: typeof data.camera === 'object' && data.camera ? (normalizeView(data.camera) ?? undefined) : undefined,
     views: Array.isArray(data.views) ? data.views.map((view: Partial<CameraView>) => (typeof view === 'object' && view ? normalizeView(view) : null)).filter(Boolean) : undefined,
-    props: Array.isArray(data.props) ? data.props.filter((prop: unknown) => typeof prop === 'object' && prop).map((prop: SceneProp & { hidden?: boolean; locked?: boolean }) => ({ ...normalizeProp(prop), ...(prop.locked === true && { locked: true }), ...(prop.hidden === true && { hidden: true }) })) : undefined,
+    props: Array.isArray(data.props) ? data.props.filter((prop: unknown) => typeof prop === 'object' && prop).map((prop: SceneProp & ObjectFlags) => ({ ...normalizeProp(prop), ...flagsOf(prop) })) : undefined,
     lights: Array.isArray(data.lights)
       ? data.lights
           .filter((light: unknown) => typeof light === 'object' && light)
-          .map((light: Partial<SceneLight> & { locked?: boolean; hidden?: boolean }) => ({ ...normalizeLight(light), ...(light.locked === true && { locked: true }), ...(light.hidden === true && { hidden: true }) }))
+          // The sky has no place in the scene, so it belongs to no group (the app ignores one there too).
+          .map((light: Partial<SceneLight> & ObjectFlags) => ({ ...normalizeLight(light), ...flagsOf(light.kind === 'sky' ? { ...light, group: undefined } : light) }))
       : undefined,
+    groups: (() => {
+      const named = [...data.characters, ...(Array.isArray(data.props) ? data.props : []), ...(Array.isArray(data.lights) ? data.lights : [])].map((entry) => groupNameOf(entry?.group));
+      const groups = normalizeGroups(data.groups, named);
+      return groups.length > 0 ? groups : undefined;
+    })(),
     background: /^#[0-9a-f]{6}$/i.test(data.background ?? '') ? data.background : undefined,
   };
 }
 
+function flagsOf(entry: ObjectFlags): ObjectFlags {
+  const group = groupNameOf(entry.group);
+  return { ...(entry.locked === true && { locked: true }), ...(entry.hidden === true && { hidden: true }), ...(group && { group }) };
+}
+
+function isHidden(scene: SceneFile, entry: ObjectFlags): boolean {
+  return entry.hidden === true || (!!entry.group && scene.groups?.some((group) => group.name === entry.group && group.hidden) === true);
+}
+
+function isLocked(scene: SceneFile, entry: ObjectFlags): boolean {
+  return entry.locked === true || (!!entry.group && scene.groups?.some((group) => group.name === entry.group && group.locked) === true);
+}
+
 function writeScene(scene: SceneFile, args: Arguments): string {
   const out = typeof args.out === 'string' ? args.out : String(args.scene);
-  const lights = scene.lights?.map(({ locked, hidden, ...light }) => ({ ...lightForFile(light), ...(locked && { locked }), ...(hidden && { hidden }) }));
-  writeFileSync(out, JSON.stringify({ ...scene, ...(lights && { lights }) }, null, 2) + '\n');
+  const lights = scene.lights?.map(({ locked, hidden, group, ...light }) => ({ ...lightForFile(light), ...(locked && { locked }), ...(hidden && { hidden }), ...(group && { group }) }));
+  // A group with nothing left in it (its last member removed) goes away, like in the app.
+  const named = new Set([...scene.characters, ...(scene.props ?? []), ...(scene.lights ?? [])].map((entry) => entry.group));
+  const { groups: allGroups, ...rest } = scene;
+  const groups = allGroups?.filter((group) => named.has(group.name));
+  writeFileSync(out, JSON.stringify({ ...rest, ...(lights && { lights }), ...(groups && groups.length > 0 && { groups }) }, null, 2) + '\n');
   return out;
 }
 

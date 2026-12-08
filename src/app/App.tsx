@@ -1,7 +1,9 @@
 /*
  * Poser app shell: the 3D stage on the left (or top on phones) and the edit panel.
  * Scene state lives here: the characters (each a profile and a pose), the props, the lights, the background, saved
- * camera views, plus undo history. The camera itself (position, lens) belongs to the stage and is read when saving.
+ * camera views, groups (core/groups.ts), plus undo history. The camera itself (position, lens) belongs to the stage
+ * and is read when saving. A group's eye and lock cover its members: the stage and the card see the combined flags,
+ * the objects list each object's own. A selected group gets one move handle that slides and turns all its members.
  * Scenes and characters are saved as JSON files ("poser.scene/1", "poser.character/1") to share.
  * The scene and the camera are also kept in this browser (localStorage) a moment after every change, so a reload or
  * a return visit opens where the user left off; "Reset" in the file menu starts over (undo brings it back).
@@ -38,6 +40,8 @@ import { bodyPartOfBone, measureLabel, ShapingScreen, type MeasureKey } from './
 import { HandScreen, type HandPart } from './HandEditing';
 import type { HandShapeFile } from '../core/hands';
 import type { ReachMotion } from '../core/reach';
+import { characterPlacement, groupNameOf, groupPivot, movePlacement, normalizeGroups, placeCharacter, uniqueGroupName, type SceneGroup } from '../core/groups';
+import { MoveHandle } from './MoveHandle';
 import { PropMeshes, type PropEntry } from './Props';
 import { normalizeProp, propBoxes, type SceneProp } from '../core/props';
 import { clampFisheyeDegrees, DEFAULT_FISHEYE_DEGREES, DEFAULT_LENS_MM, distanceForLens, fieldOfViewDegrees, fisheyeEquivalentLensMm, normalizeView, steerView, type CameraView, type ViewSteer } from '../core/camera';
@@ -55,10 +59,19 @@ export interface SceneCharacter {
   isLocked?: boolean;
   // A hidden object isn't drawn, can't be clicked and doesn't count for landing on props; a hidden light is off.
   isHidden?: boolean;
+  groupId?: string;
 }
 
 export interface LightEntry extends SceneLight {
   id: string;
+  isLocked?: boolean;
+  isHidden?: boolean;
+  groupId?: string;
+}
+
+export interface GroupEntry {
+  id: string;
+  name: string;
   isLocked?: boolean;
   isHidden?: boolean;
 }
@@ -67,15 +80,17 @@ export interface SceneState {
   characters: SceneCharacter[];
   sceneProps: PropEntry[];
   lights: LightEntry[];
+  groups: GroupEntry[];
   background: string;
   views: CameraView[];
 }
 
 export interface SceneFile {
   format: 'poser.scene/1';
-  characters: { profile: CharacterProfile; pose: Pose; locked?: boolean; hidden?: boolean }[];
-  props?: (SceneProp & { locked?: boolean; hidden?: boolean })[];
-  lights?: (Partial<SceneLight> & { locked?: boolean; hidden?: boolean })[];
+  characters: { profile: CharacterProfile; pose: Pose; locked?: boolean; hidden?: boolean; group?: string }[];
+  props?: (SceneProp & { locked?: boolean; hidden?: boolean; group?: string })[];
+  lights?: (Partial<SceneLight> & { locked?: boolean; hidden?: boolean; group?: string })[];
+  groups?: SceneGroup[];
   background?: string;
   camera?: CameraView;
   views?: CameraView[];
@@ -147,6 +162,9 @@ const PART_MENU_HEIGHT_PIXELS = 440;
 const MY_HAND_SHAPES_STORAGE_KEY = 'poser.myHandShapes';
 // Must match the phone layout in styles.css (max-width: 760px).
 const PHONE_LAYOUT_QUERY = '(max-width: 760px)';
+// The move handle of a group reaches this far past the members furthest from its middle.
+const GROUP_HANDLE_MARGIN_METERS = 0.15;
+const GROUP_ARROW_RISE_METERS = 0.9;
 // The body part a selected control stands for when it is asked to touch something.
 const PART_FOR_CONTROL: Record<string, string> = {
   wrist: 'hand', thumb: 'hand', index: 'hand', middle: 'hand', ring: 'hand', pinky: 'hand',
@@ -176,7 +194,17 @@ export function App() {
     return { scene: defaultScene(), camera: undefined };
   });
   const [scene, setScene] = useState(() => ({ present: restored.scene, past: [] as SceneState[], future: [] as SceneState[] }));
-  const { characters, sceneProps, lights, background, views } = scene.present;
+  const { characters: ownCharacters, sceneProps: ownProps, lights: ownLights, groups, background, views } = scene.present;
+  // Everything but the objects list sees an object as hidden or locked when its group is.
+  const { characters, sceneProps, lights } = useMemo(() => {
+    const hiddenGroups = new Set(groups.filter((group) => group.isHidden).map((group) => group.id));
+    const lockedGroups = new Set(groups.filter((group) => group.isLocked).map((group) => group.id));
+    const withGroupFlags = <Entry extends { groupId?: string; isHidden?: boolean; isLocked?: boolean }>(entry: Entry): Entry => {
+      if (!entry.groupId || (!hiddenGroups.has(entry.groupId) && !lockedGroups.has(entry.groupId))) return entry;
+      return { ...entry, isHidden: entry.isHidden || hiddenGroups.has(entry.groupId), isLocked: entry.isLocked || lockedGroups.has(entry.groupId) };
+    };
+    return { characters: ownCharacters.map(withGroupFlags), sceneProps: ownProps.map(withGroupFlags), lights: ownLights.map(withGroupFlags) };
+  }, [scene.present]);
   const lastChange = useRef({ key: '', time: 0 });
   const [selectedId, setSelectedId] = useState<string | null>(() => characters[0]?.id ?? null);
   const [selectedControl, setSelectedControl] = useState<string | null>(null);
@@ -186,6 +214,11 @@ export function App() {
   // "Point at…" in the camera card: the next press on the stage turns the camera to look there.
   const [isAimingCamera, setIsAimingCamera] = useState(false);
   const [selectedPropId, setSelectedPropId] = useState<string | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  // Rows picked in the objects list to be grouped (Shift-, Ctrl- or ⌘-click, or "Pick").
+  const [pickedObjects, setPickedObjects] = useState<ObjectRef[]>([]);
+  // A group drag works from where the members were when it started, so a long turn doesn't drift.
+  const groupGesture = useRef<{ key: string; start: SceneState; pivot: Vec3 } | null>(null);
   const [isFrontView, setIsFrontView] = useState(false);
   // Pinned hands and feet per character; part of the editing, not of the scene file.
   const [pins, setPins] = useState<Record<string, Pin[]>>({});
@@ -393,7 +426,7 @@ export function App() {
     const isSameGesture = key === lastChange.current.key && (key.startsWith('drag:') || now - lastChange.current.time < SAME_GESTURE_MILLISECONDS);
     lastChange.current = { key, time: now };
     setScene((current) => ({
-      present: update(current.present),
+      present: withoutEmptyGroups(update(current.present)),
       past: isSameGesture ? current.past : [...current.past.slice(-UNDO_STEPS), current.present],
       future: [],
     }));
@@ -538,6 +571,7 @@ export function App() {
 
   const selectObject = (object: ObjectRef) => {
     setTouchPick(null);
+    setPickedObjects([]);
     if (object.kind !== 'light' || object.id !== aimingLightId) setAimingLightId(null);
     if (object.kind === 'character') {
       setSelectedId(object.id);
@@ -547,13 +581,23 @@ export function App() {
     }
     if (object.kind === 'prop') setSelectedPropId(object.id);
     if (object.kind === 'light') setSelectedLightId(object.id);
+    if (object.kind === 'group') setSelectedGroupId(object.id);
     setMode(object.kind);
   };
 
   // A locked object stays listed and can be removed, but the stage lets clicks and drags pass it by.
-  const toggleLock = (object: ObjectRef) => {
+  // "Unlock" (or L) on an object that is locked only by its group unlocks the group; the objects list's lock, which
+  // shows the object's own flag, always changes that flag.
+  const toggleLock = (object: ObjectRef, isOwnFlagOnly = false) => {
+    const member = object.kind === 'character' ? ownCharacters.find((entry) => entry.id === object.id) : object.kind === 'prop' ? ownProps.find((entry) => entry.id === object.id) : ownLights.find((entry) => entry.id === object.id);
+    const memberGroup = member && !member.isLocked && !isOwnFlagOnly ? groups.find((group) => group.id === member.groupId && group.isLocked) : undefined;
+    if (object.kind === 'group' || memberGroup) {
+      const groupId = memberGroup?.id ?? object.id;
+      changeScene((state) => ({ ...state, groups: state.groups.map((group) => (group.id === groupId ? { ...group, isLocked: !group.isLocked } : group)) }), 'lock');
+      return;
+    }
     if (object.kind === 'character') {
-      const character = characters.find((entry) => entry.id === object.id);
+      const character = ownCharacters.find((entry) => entry.id === object.id);
       if (!character) return;
       updateCharacter(object.id, { isLocked: !character.isLocked }, 'lock');
       if (!character.isLocked) setSelectedControl(null);
@@ -565,6 +609,17 @@ export function App() {
 
   const removeObject = (object: ObjectRef) => {
     if (object.kind === 'character') return removeCharacter(object.id);
+    if (object.kind === 'group') {
+      const isGone = (entry: { groupId?: string }) => entry.groupId === object.id;
+      changeScene(
+        (state) => ({ ...state, characters: state.characters.filter((entry) => !isGone(entry)), sceneProps: state.sceneProps.filter((entry) => !isGone(entry)), lights: state.lights.filter((entry) => !isGone(entry)), groups: state.groups.filter((group) => group.id !== object.id) }),
+        'groups:remove',
+      );
+      if (selected && isGone(selected)) setSelectedId(characters.find((character) => !isGone(character) && !character.isLocked)?.id ?? null);
+      if (selectedGroupId === object.id) setSelectedGroupId(null);
+      setSelectedControl(null);
+      return;
+    }
     if (object.kind === 'prop') {
       changeScene((state) => ({ ...state, sceneProps: state.sceneProps.filter((prop) => prop.id !== object.id) }), 'props:remove');
       if (selectedPropId === object.id) setSelectedPropId(null);
@@ -580,7 +635,68 @@ export function App() {
     if (isCharacterMode) return selected ? { kind: 'character', id: selected.id } : null;
     if (mode === 'prop' && selectedPropId) return { kind: 'prop', id: selectedPropId };
     if (mode === 'light' && selectedLightId) return { kind: 'light', id: selectedLightId };
+    if (mode === 'group' && selectedGroupId) return { kind: 'group', id: selectedGroupId };
     return null;
+  };
+
+  // Picked rows go into one group: the first picked group if there is one (the other picked groups join it), else a new one.
+  const groupObjects = (objects: ObjectRef[]) => {
+    const pickedGroupIds = objects.filter((object) => object.kind === 'group').map((object) => object.id);
+    const pickedKeys = new Set(objects.map((object) => `${object.kind}:${object.id}`));
+    const targetId = pickedGroupIds[0] ?? newGroupId();
+    const joins = (kind: ObjectRef['kind'], entry: { id: string; groupId?: string }) => pickedKeys.has(`${kind}:${entry.id}`) || (!!entry.groupId && pickedGroupIds.includes(entry.groupId));
+    changeScene(
+      (state) => ({
+        ...state,
+        characters: state.characters.map((entry) => (joins('character', entry) ? { ...entry, groupId: targetId } : entry)),
+        sceneProps: state.sceneProps.map((entry) => (joins('prop', entry) ? { ...entry, groupId: targetId } : entry)),
+        lights: state.lights.map((entry) => (joins('light', entry) && entry.kind !== 'sky' ? { ...entry, groupId: targetId } : entry)),
+        groups: state.groups.some((group) => group.id === targetId) ? state.groups : [...state.groups, { id: targetId, name: uniqueGroupName('Group', state.groups.map((group) => group.name)) }],
+      }),
+      'group',
+    );
+    setPickedObjects([]);
+    console.log(`Grouped ${objects.length} picked rows into ${targetId}`);
+    selectObject({ kind: 'group', id: targetId });
+  };
+
+  // A group lets go of all its members; a member leaves its group.
+  const ungroup = (object: ObjectRef) => {
+    const isLeaving = (kind: ObjectRef['kind'], entry: { id: string; groupId?: string }) => (object.kind === 'group' ? entry.groupId === object.id : kind === object.kind && entry.id === object.id);
+    const leave = <Entry extends { id: string; groupId?: string }>(kind: ObjectRef['kind'], entry: Entry): Entry => {
+      if (!isLeaving(kind, entry)) return entry;
+      const { groupId: _groupId, ...rest } = entry;
+      return rest as Entry;
+    };
+    changeScene(
+      (state) => ({
+        ...state,
+        characters: state.characters.map((entry) => leave('character', entry)),
+        sceneProps: state.sceneProps.map((entry) => leave('prop', entry)),
+        lights: state.lights.map((entry) => leave('light', entry)),
+        groups: object.kind === 'group' ? state.groups.filter((group) => group.id !== object.id) : state.groups,
+      }),
+      'ungroup',
+    );
+    if (object.kind === 'group' && selectedGroupId === object.id) setSelectedGroupId(null);
+  };
+
+  const renameGroup = (id: string, wanted: string) =>
+    changeScene((state) => ({ ...state, groups: state.groups.map((group) => (group.id === id ? { ...group, name: uniqueGroupName(wanted, state.groups.filter((other) => other.id !== id).map((other) => other.name)) } : group)) }), `group:${id}:name`);
+
+  // A drag on the group's handle: `position` is where its middle has gone, `turn` how far it has turned since the drag began.
+  const moveGroup = (groupId: string, change: { position?: Vec3; turn?: number }, gestureKey: string) => {
+    if (groupGesture.current?.key !== gestureKey) {
+      const start = latestScene.current;
+      const positions = [
+        ...start.characters.filter((entry) => entry.groupId === groupId).map((entry) => characterPlacement(entry.pose).position),
+        ...[...start.sceneProps, ...start.lights].filter((entry) => entry.groupId === groupId).map((entry) => entry.position),
+      ];
+      groupGesture.current = { key: gestureKey, start, pivot: groupPivot(positions) };
+    }
+    const { start, pivot } = groupGesture.current;
+    const offset: Vec3 = change.position ? [change.position[0] - pivot[0], change.position[1] - pivot[1], change.position[2] - pivot[2]] : [0, 0, 0];
+    changeScene((state) => moveGroupMembers(state, start, groupId, pivot, offset, change.turn ?? 0), gestureKey);
   };
 
   const isPinFeet = selectedPins.includes('foot_l') && selectedPins.includes('foot_r');
@@ -611,9 +727,18 @@ export function App() {
     frame(bonePoints(character), direction);
   };
   const frameAll = () => frame(characters.filter((character) => !character.isHidden).flatMap((character) => bonePoints(character)));
+  const selectedGroup = groups.find((group) => group.id === selectedGroupId) ?? null;
 
-  // Frames an object: a character (or its selected part), a prop, or a light with the spot it shines at.
+  // Frames an object: a character (or its selected part), a prop, a light with the spot it shines at, or a whole group.
   const focusObject = (object: ObjectRef) => {
+    if (object.kind === 'group') {
+      const points = [
+        ...characters.filter((entry) => entry.groupId === object.id).flatMap((entry) => bonePoints(entry)),
+        ...sceneProps.filter((entry) => entry.groupId === object.id).flatMap((entry) => propBoxes(entry).flatMap((box) => [-1, 1].map((sign) => new Vector3(...box.center).addScaledVector(new Vector3(...box.halfSize), sign)))),
+        ...lights.filter((entry) => entry.groupId === object.id).map((entry) => new Vector3(...entry.position)),
+      ];
+      return points.length > 0 ? frame(points) : frameAll();
+    }
     const character = object.kind === 'character' ? characters.find((entry) => entry.id === object.id) : undefined;
     if (character) return character.id === selected?.id && selectedControl ? lookCloser(character, selectedControl) : frame(bonePoints(character));
     const prop = object.kind === 'prop' ? sceneProps.find((entry) => entry.id === object.id) : undefined;
@@ -631,32 +756,45 @@ export function App() {
   };
 
   const toggleHidden = (object: ObjectRef) => {
+    if (object.kind === 'group') changeScene((state) => ({ ...state, groups: state.groups.map((group) => (group.id === object.id ? { ...group, isHidden: !group.isHidden } : group)) }), 'hide');
     if (object.kind === 'character') changeCharacters((list) => list.map((entry) => (entry.id === object.id ? { ...entry, isHidden: !entry.isHidden } : entry)), 'hide');
     if (object.kind === 'prop') changeScene((state) => ({ ...state, sceneProps: state.sceneProps.map((prop) => (prop.id === object.id ? { ...prop, isHidden: !prop.isHidden } : prop)) }), 'hide');
     if (object.kind === 'light') changeScene((state) => ({ ...state, lights: state.lights.map((light) => (light.id === object.id ? { ...light, isHidden: !light.isHidden } : light)) }), 'hide');
   };
 
-  // Holding or double-clicking an eye shows only that character or prop (lights stay on); again puts back what was hidden before.
+  // Holding or double-clicking an eye shows only that character, prop or group (lights stay on); again puts back what
+  // was hidden before. An object's group is shown with it; a group's members are all shown.
   const toggleSolo = (object: ObjectRef) => {
-    if (object.kind !== 'character' && object.kind !== 'prop') return;
-    const target = `${object.kind}:${object.id}`;
-    const everyone = [...characters.map((entry) => ({ key: `character:${entry.id}`, isHidden: !!entry.isHidden })), ...sceneProps.map((entry) => ({ key: `prop:${entry.id}`, isHidden: !!entry.isHidden }))];
-    const isAlreadyAlone = everyone.every((entry) => (entry.key === target ? !entry.isHidden : entry.isHidden));
+    if (object.kind !== 'character' && object.kind !== 'prop' && object.kind !== 'group') return;
+    const target = object.kind === 'character' ? ownCharacters.find((entry) => entry.id === object.id) : object.kind === 'prop' ? ownProps.find((entry) => entry.id === object.id) : undefined;
+    const soloGroupId = object.kind === 'group' ? object.id : target?.groupId;
+    const shownKeys = new Set([`${object.kind}:${object.id}`, ...(soloGroupId ? [`group:${soloGroupId}`] : [])]);
+    if (object.kind === 'group') {
+      for (const entry of ownCharacters) if (entry.groupId === object.id) shownKeys.add(`character:${entry.id}`);
+      for (const entry of ownProps) if (entry.groupId === object.id) shownKeys.add(`prop:${entry.id}`);
+    }
+    const everyone = [
+      ...ownCharacters.map((entry) => ({ key: `character:${entry.id}`, isHidden: !!entry.isHidden })),
+      ...ownProps.map((entry) => ({ key: `prop:${entry.id}`, isHidden: !!entry.isHidden })),
+      ...groups.filter((group) => group.id === soloGroupId).map((group) => ({ key: `group:${group.id}`, isHidden: !!group.isHidden })),
+    ];
+    const isAlreadyAlone = everyone.every((entry) => (shownKeys.has(entry.key) ? !entry.isHidden : entry.isHidden));
 
     let isHiddenAfter: (key: string) => boolean;
     if (isAlreadyAlone) {
       const hiddenBefore = hiddenBeforeSolo.current;
       hiddenBeforeSolo.current = null;
-      isHiddenAfter = (key) => key !== target && (hiddenBefore?.has(key) ?? false);
+      isHiddenAfter = (key) => key !== `${object.kind}:${object.id}` && (hiddenBefore?.has(key) ?? false);
     } else {
       hiddenBeforeSolo.current = new Set(everyone.filter((entry) => entry.isHidden).map((entry) => entry.key));
-      isHiddenAfter = (key) => key !== target;
+      isHiddenAfter = (key) => !shownKeys.has(key);
     }
     changeScene(
       (state) => ({
         ...state,
         characters: state.characters.map((entry) => ({ ...entry, isHidden: isHiddenAfter(`character:${entry.id}`) })),
         sceneProps: state.sceneProps.map((entry) => ({ ...entry, isHidden: isHiddenAfter(`prop:${entry.id}`) })),
+        groups: state.groups.map((group) => (group.id === soloGroupId ? { ...group, isHidden: isHiddenAfter(`group:${group.id}`) } : group)),
       }),
       'solo',
     );
@@ -670,9 +808,18 @@ export function App() {
     const key = event.key.toLowerCase();
 
     if (event.metaKey || event.ctrlKey) {
-      if (isTyping || (key !== 'z' && key !== 'y')) return;
+      if (isTyping || (key !== 'z' && key !== 'y' && key !== 'g')) return;
       event.preventDefault();
-      travel(key === 'y' || event.shiftKey ? 'redo' : 'undo');
+      if (key !== 'g') return travel(key === 'y' || event.shiftKey ? 'redo' : 'undo');
+      if (handCharacter || shapingCharacter) return;
+      // Ctrl/⌘ G groups the picked rows (or the object the card is about); with Shift it ungroups.
+      const objects = pickedObjects.length > 0 ? pickedObjects : [focusedObject()].filter((object): object is ObjectRef => object !== null);
+      if (!event.shiftKey) {
+        if (objects.length > 0) groupObjects(objects);
+        return;
+      }
+      for (const object of objects) ungroup(object);
+      setPickedObjects([]);
       return;
     }
     if (isTyping || event.altKey) return;
@@ -682,6 +829,7 @@ export function App() {
 
     if (key === 'escape') {
       if (touchPick) setTouchPick(null);
+      else if (pickedObjects.length > 0) setPickedObjects([]);
       else if (partMenu) setPartMenu(null);
       else if (isHelpOpen) setIsHelpOpen(false);
       else if (isCleanView) setIsCleanView(false);
@@ -719,6 +867,9 @@ export function App() {
       const object = focusedObject();
       if (!object) return;
       event.preventDefault();
+      // The combined flag: an object in a locked group stays put too.
+      const isLockedNow = object.kind === 'group' ? selectedGroup?.isLocked : [...characters, ...sceneProps, ...lights].find((entry) => entry.id === object.id)?.isLocked;
+      if (isLockedNow) return;
       // Snapped to the nearest floor direction, so a nudge changes one number by a round step.
       const view = cameraView.current;
       const lookX = view ? view.target[0] - view.position[0] : 0;
@@ -731,6 +882,10 @@ export function App() {
         Math.round((z + step * (nudge.ahead * ahead[1] + nudge.across * ahead[0])) * 1000) / 1000,
       ];
       const gestureKey = `nudge:${object.kind}:${object.id}`;
+      if (object.kind === 'group') {
+        const offset = nudged([0, 0, 0]);
+        changeScene((state) => moveGroupMembers(state, state, object.id, [0, 0, 0], offset, 0), gestureKey);
+      }
       if (object.kind === 'character') changeCharacters((list) => list.map((entry) => (entry.id === object.id && !entry.isLocked ? { ...entry, pose: { ...entry.pose, position: nudged(entry.pose.position ?? [0, 0, 0]) } } : entry)), gestureKey);
       if (object.kind === 'prop') changeScene((state) => ({ ...state, sceneProps: state.sceneProps.map((prop) => (prop.id === object.id && !prop.isLocked ? { ...prop, position: nudged(prop.position) } : prop)) }), gestureKey);
       if (object.kind === 'light') changeScene((state) => ({ ...state, lights: state.lights.map((light) => (light.id === object.id && !light.isLocked ? { ...light, position: nudged(light.position) } : light)) }), gestureKey);
@@ -960,6 +1115,8 @@ export function App() {
             onStopAimingLight={() => setAimingLightId(null)}
             onMoveProp={(id, position, gestureKey) => changeScene((state) => ({ ...state, sceneProps: state.sceneProps.map((prop) => (prop.id === id ? { ...prop, position } : prop)) }), gestureKey)}
             onTurnProp={(id, turn, gestureKey) => changeScene((state) => ({ ...state, sceneProps: state.sceneProps.map((prop) => (prop.id === id ? { ...prop, turn } : prop)) }), gestureKey)}
+            movingGroupId={mode === 'group' && selectedGroup && !selectedGroup.isLocked && !selectedGroup.isHidden && !isCleanView && !handCharacter && !shapingCharacter ? selectedGroup.id : null}
+            onMoveGroup={moveGroup}
             highlightedBones={isCleanView ? [] : highlightedBones}
             isCleanView={isCleanView}
             isCardFolded={isCardFolded}
@@ -1011,11 +1168,10 @@ export function App() {
             }}
             onPose={(id, pose, gestureKey) => updateCharacter(id, { pose }, gestureKey)}
             onUpdateReference={updateReference}
-            // While shaping the body still catches presses so nothing gets posed; only phones pick a measure from a tap.
+            // Only phones pick a measure by tapping the body; on computers the shaped body ignores the pointer.
             onTapPart={
-              shapingCharacter
+              shapingCharacter && isPhoneLayout
                 ? (characterId, bone, clientX, clientY) => {
-                    if (!isPhoneLayout) return;
                     const part = bodyPartOfBone(bone, buildRig(shapingCharacter.profile).bones.map((entry) => entry.name));
                     setBodyPart(part && { ...part, characterId, clientX, clientY, isChoosing: true });
                   }
@@ -1201,6 +1357,13 @@ export function App() {
         />
       )}
       <Panel
+        sceneState={scene.present}
+        selectedGroupId={selectedGroupId}
+        pickedObjects={pickedObjects}
+        onChangePicked={setPickedObjects}
+        onGroup={groupObjects}
+        onUngroup={ungroup}
+        onRenameGroup={renameGroup}
         characters={characters}
         sceneProps={sceneProps}
         lights={lights}
@@ -1287,6 +1450,8 @@ export function App() {
           setSelectedControl(null);
           setSelectedLightId(null);
           setSelectedPropId(null);
+          setSelectedGroupId(null);
+          setPickedObjects([]);
         }}
         onAddCharacter={(profile) => {
           const rightmost = Math.max(-CHARACTER_SPACING, ...characters.map((character) => character.pose.position?.[0] ?? 0));
@@ -1320,6 +1485,9 @@ interface StageProps {
   onStopAimingLight: () => void;
   onMoveProp: (id: string, position: Vec3, gestureKey: string) => void;
   onTurnProp: (id: string, turn: number, gestureKey: string) => void;
+  // The group whose move handle shows, or null.
+  movingGroupId: string | null;
+  onMoveGroup: (groupId: string, change: { position?: Vec3; turn?: number }, gestureKey: string) => void;
   highlightedBones: string[];
   isCleanView: boolean;
   isCardFolded: boolean;
@@ -1625,6 +1793,22 @@ function Stage(props: StageProps) {
     [isFrontView, selected?.id],
   );
 
+  // The group's handle sits under the middle of its members and rings them all.
+  let groupHandle: { pivot: Vec3; radius: number } | null = null;
+  const movingGroupId = props.movingGroupId;
+  if (movingGroupId && !isExporting) {
+    const members = [
+      ...characters.filter((entry) => entry.groupId === movingGroupId).map((entry) => ({ position: entry.pose.position ?? ([0, 0, 0] as Vec3), size: 0.3 })),
+      ...props.sceneProps.filter((entry) => entry.groupId === movingGroupId).map((entry) => ({ position: entry.position, size: Math.hypot(entry.size[0], entry.size[2]) / 2 })),
+      ...lights.filter((entry) => entry.groupId === movingGroupId).map((entry) => ({ position: entry.position, size: 0.1 })),
+    ];
+    if (members.length > 0) {
+      const pivot = groupPivot(members.map((member) => member.position));
+      const radius = Math.max(...members.map((member) => Math.hypot(member.position[0] - pivot[0], member.position[2] - pivot[2]) + member.size)) + GROUP_HANDLE_MARGIN_METERS;
+      groupHandle = { pivot, radius };
+    }
+  }
+
   const rulerTicks: number[] = [];
   for (let centimeters = 0; centimeters <= RULER_HEIGHT_METERS * 100; centimeters += 10) rulerTicks.push(centimeters);
 
@@ -1653,6 +1837,18 @@ function Stage(props: StageProps) {
         <planeGeometry args={[40, 40]} />
         <shadowMaterial opacity={0.18} />
       </mesh>
+      {groupHandle && movingGroupId && (
+        <MoveHandle
+          position={groupHandle.pivot}
+          base={groupHandle.pivot}
+          radius={groupHandle.radius}
+          isShowingDisk
+          arrowRise={GROUP_ARROW_RISE_METERS}
+          isPencilOnly={props.isPencilOnly}
+          onMove={(position, gestureKey) => props.onMoveGroup(movingGroupId, { position }, gestureKey)}
+          onTurn={(turn, gestureKey) => props.onMoveGroup(movingGroupId, { turn }, gestureKey)}
+        />
+      )}
       <PropMeshes props={props.sceneProps} selectedPropId={props.selectedPropId} isExporting={isExporting} onSelect={props.onSelectProp} onMove={props.onMoveProp} onTurn={props.onTurnProp} />
       <Grid visible={isShowingGuides && !props.isShaping && !props.handFocus} infiniteGrid cellSize={0.1} sectionSize={1} cellColor="#c9ccd6" sectionColor="#9aa0b3" fadeDistance={25} position={[0, 0.001, 0]} />
 
@@ -1689,6 +1885,7 @@ function Stage(props: StageProps) {
             isLocked={character.isLocked === true || character.isHidden === true || (props.isShowingReference && character.id === selected?.id && character.reference?.isAdjusting === true)}
             onTapPart={props.onTapPart && ((bone, clientX, clientY) => props.onTapPart!(character.id, bone, clientX, clientY))}
             isFlat={props.isShaping}
+            isInert={props.isShaping && !props.onTapPart}
             handFocus={props.handFocus}
             isPicking={props.isPicking}
             onPick={(object, point) => props.onPick(character.id, object, point)}
@@ -1770,6 +1967,7 @@ export function defaultScene(): SceneState {
       })),
     sceneProps: [],
     lights: DEFAULT_LIGHTS.map((light) => ({ ...light, id: newLightId() })),
+    groups: [],
     background: DEFAULT_BACKGROUND,
     views: [],
   };
@@ -1779,24 +1977,42 @@ export function defaultScene(): SceneState {
 export function sceneFromFile(file: SceneFile): { scene: SceneState; camera?: CameraView } {
   if (file?.format !== 'poser.scene/1' || !Array.isArray(file.characters)) throw new Error('not a Poser scene');
   const camera = typeof file.camera === 'object' && file.camera ? (normalizeView(file.camera) ?? undefined) : undefined;
+  const fileProps = Array.isArray(file.props) ? file.props.filter((prop) => typeof prop === 'object' && prop) : [];
+  // A scene without a lights list gets the default daylight.
+  const fileLights = Array.isArray(file.lights) ? file.lights.filter((light) => typeof light === 'object' && light) : DEFAULT_LIGHTS;
+  // Objects name their group; inside the app each group has an id, so renaming it doesn't touch its members.
+  const groupNames = [...file.characters, ...fileProps, ...fileLights].map((entry) => ('group' in entry ? groupNameOf(entry.group) : undefined));
+  const groups: GroupEntry[] = normalizeGroups(file.groups, groupNames).map((group) => ({ id: newGroupId(), name: group.name, isHidden: group.hidden === true, isLocked: group.locked === true }));
+  const groupIdOf = (entry: object) => {
+    const name = 'group' in entry ? groupNameOf(entry.group) : undefined;
+    const id = groups.find((group) => group.name === name)?.id;
+    return id ? { groupId: id } : {};
+  };
   const scene: SceneState = {
-    characters: file.characters.map((entry) => ({ id: newCharacterId(), profile: normalizeProfile(entry.profile), pose: entry.pose ?? {}, isLocked: entry.locked === true, isHidden: entry.hidden === true })),
-    sceneProps: (Array.isArray(file.props) ? file.props.filter((prop) => typeof prop === 'object' && prop) : []).map((prop) => ({ ...normalizeProp(prop), id: newPropId(), isLocked: prop.locked === true, isHidden: prop.hidden === true })),
-    // A scene without a lights list gets the default daylight.
-    lights: (Array.isArray(file.lights) ? file.lights.filter((light) => typeof light === 'object' && light) : DEFAULT_LIGHTS).map((light) => ({ ...normalizeLight(light), id: newLightId(), isLocked: 'locked' in light && light.locked === true, isHidden: 'hidden' in light && light.hidden === true })),
+    characters: file.characters.map((entry) => ({ id: newCharacterId(), profile: normalizeProfile(entry.profile), pose: entry.pose ?? {}, isLocked: entry.locked === true, isHidden: entry.hidden === true, ...groupIdOf(entry) })),
+    sceneProps: fileProps.map((prop) => ({ ...normalizeProp(prop), id: newPropId(), isLocked: prop.locked === true, isHidden: prop.hidden === true, ...groupIdOf(prop) })),
+    lights: fileLights.map((light) => ({ ...normalizeLight(light), id: newLightId(), isLocked: 'locked' in light && light.locked === true, isHidden: 'hidden' in light && light.hidden === true, ...(light.kind !== 'sky' && groupIdOf(light)) })),
+    groups,
     background: /^#[0-9a-f]{6}$/i.test(file.background ?? '') ? file.background! : DEFAULT_BACKGROUND,
     views: (Array.isArray(file.views) ? file.views : []).flatMap((view) => (typeof view === 'object' && view ? (normalizeView(view) ?? []) : [])),
   };
-  return { scene, camera };
+  return { scene: withoutEmptyGroups(scene), camera };
 }
 
 // Reference images are this visit's local pictures, so they are never part of the file.
 export function fileFromScene(scene: SceneState, camera: CameraView | null): SceneFile {
+  const groupNameOfId = new Map(scene.groups.map((group) => [group.id, group.name]));
+  const flags = (entry: { isLocked?: boolean; isHidden?: boolean; groupId?: string }) => ({
+    ...(entry.isLocked && { locked: true }),
+    ...(entry.isHidden && { hidden: true }),
+    ...(entry.groupId && groupNameOfId.has(entry.groupId) && { group: groupNameOfId.get(entry.groupId) }),
+  });
   return {
     format: 'poser.scene/1',
-    characters: scene.characters.map(({ profile, pose, isLocked, isHidden }) => ({ profile, pose, ...(isLocked && { locked: true }), ...(isHidden && { hidden: true }) })),
-    ...(scene.sceneProps.length > 0 && { props: scene.sceneProps.map(({ id: _id, isLocked, isHidden, ...prop }) => ({ ...prop, ...(isLocked && { locked: true }), ...(isHidden && { hidden: true }) })) }),
-    lights: scene.lights.map(({ id: _id, isLocked, isHidden, ...light }) => ({ ...lightForFile(light), ...(isLocked && { locked: true }), ...(isHidden && { hidden: true }) })),
+    characters: scene.characters.map((entry) => ({ profile: entry.profile, pose: entry.pose, ...flags(entry) })),
+    ...(scene.sceneProps.length > 0 && { props: scene.sceneProps.map(({ id: _id, isLocked, isHidden, groupId, ...prop }) => ({ ...prop, ...flags({ isLocked, isHidden, groupId }) })) }),
+    lights: scene.lights.map(({ id: _id, isLocked, isHidden, groupId, ...light }) => ({ ...lightForFile(light), ...flags({ isLocked, isHidden, groupId }) })),
+    ...(scene.groups.length > 0 && { groups: scene.groups.map((group) => ({ name: group.name, ...(group.isHidden && { hidden: true }), ...(group.isLocked && { locked: true }) })) }),
     background: scene.background,
     ...(camera && { camera }),
     ...(scene.views.length > 0 && { views: scene.views }),
@@ -1838,5 +2054,43 @@ function restPoseAt(pose: Pose): Pose {
 export function newPropId() {
   idCounter += 1;
   return `prop-${idCounter}`;
+}
+
+export function newGroupId() {
+  idCounter += 1;
+  return `group-${idCounter}`;
+}
+
+// A group with nothing left in it (its last member removed or moved out) goes away.
+function withoutEmptyGroups(scene: SceneState): SceneState {
+  if (scene.groups.length === 0) return scene;
+  const used = new Set([...scene.characters, ...scene.sceneProps, ...scene.lights].map((entry) => entry.groupId));
+  if (scene.groups.every((group) => used.has(group.id))) return scene;
+  return { ...scene, groups: scene.groups.filter((group) => used.has(group.id)) };
+}
+
+// Every member of the group, placed from where it was in `start`: turned around the pivot, then slid by the offset.
+function moveGroupMembers(state: SceneState, start: SceneState, groupId: string, pivot: Vec3, offset: Vec3, turnDegrees: number): SceneState {
+  const startCharacters = new Map(start.characters.map((entry) => [entry.id, entry]));
+  const startProps = new Map(start.sceneProps.map((entry) => [entry.id, entry]));
+  const startLights = new Map(start.lights.map((entry) => [entry.id, entry]));
+  return {
+    ...state,
+    characters: state.characters.map((entry) => {
+      const from = startCharacters.get(entry.id);
+      if (entry.groupId !== groupId || !from) return entry;
+      return { ...entry, pose: placeCharacter(entry.pose, movePlacement(characterPlacement(from.pose), pivot, offset, turnDegrees)) };
+    }),
+    sceneProps: state.sceneProps.map((entry) => {
+      const from = startProps.get(entry.id);
+      if (entry.groupId !== groupId || !from) return entry;
+      return { ...entry, ...movePlacement({ position: from.position, turn: from.turn }, pivot, offset, turnDegrees) };
+    }),
+    lights: state.lights.map((entry) => {
+      const from = startLights.get(entry.id);
+      if (entry.groupId !== groupId || !from) return entry;
+      return { ...entry, ...movePlacement({ position: from.position, turn: from.turn }, pivot, offset, turnDegrees) };
+    }),
+  };
 }
 // #endregion

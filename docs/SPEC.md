@@ -182,6 +182,14 @@ no wheel or middle button), so extra buttons and keys are only faster ways.
     as it is dragged over anything. On the card: "Point at…" (aim once at a click), "From my view", "Look through"
     (the camera jumps to the light) and exact position, turn and tilt. CLI and MCP: `light`. Older scene files'
     lights are not read (the app had no users yet).
+25. ✅ Groups, like Blender's collections and a drawing app's layer folders rather than Maya's parent nodes: a named
+    set of characters, props and lights (not the sky), one group per object, none nested. Members keep their own place
+    in the world, so posing, touching, landing on props and the renderer don't change. The group's eye and lock cover
+    its members without changing their own. Shift/Ctrl/⌘-click rows (or "Pick") then "Group" (Ctrl/⌘ G); picking a
+    group too adds the rows to it; Ctrl/⌘ Shift G or "Ungroup" lets go. Selecting the group in the list gives one move
+    handle under the middle of its members (the average of their spots): slide, lift, and turn around that middle,
+    which turns every member's heading too. A click on the stage still picks one member. Saved as `"group": "<name>"`
+    on objects plus a `groups` list (name, hidden, locked). CLI and MCP: `group`.
 
 ## Sources
 

@@ -22,6 +22,8 @@ node src/cli/poser.ts touch  scenes/sample.scene.json Potat hand_r head --target
 node src/cli/poser.ts hold   scenes/sample.scene.json Potat Bush        # both reach, palms meet, fingers close
 node src/cli/poser.ts check  scenes/sample.scene.json          # body parts sinking into each other
 node src/cli/poser.ts separate scenes/sample.scene.json Potat  # push them back out
+node src/cli/poser.ts group  scenes/sample.scene.json "Pair" --join Bush,Potat,prop:0   # make a group
+node src/cli/poser.ts group  scenes/sample.scene.json "Pair" --turn 90 --move 0,0,0.5   # turn and slide all of it
 node src/cli/poser.ts link   scenes/sample.scene.json          # a link that opens the scene in the app
 ```
 
@@ -115,6 +117,13 @@ what they give at 3 m, four times that at 1.5 m, and they fade out by `reach` me
 and `softness` (0–1) are spot only; `groundColor` is sky only; `shadows` is true or false. The `light` command (or
 "Point at…" in the app) turns a light toward a point once, nothing is remembered. `lights` and `background` are
 optional; leaving them out gives the default soft daylight. Presets are `LIGHT_PRESETS` in `src/core/lights.ts`.
+
+Groups (optional): `"group": "Pair"` on characters, props and lights (not the sky) puts them in that group, and
+`"groups": [{ "name": "Pair", "hidden": true, "locked": true }]` holds the group's own eye and lock, which cover its
+members on top of their own `hidden` / `locked`. One group per object, no nesting. Members keep their own positions;
+`group <scene> <name>` with `--join` / `--leave` (comma-separated `Bush`, `character:1`, `prop:0`, `light:Sun`),
+`--move dx,dy,dz`, `--turn` (around the average of the members' spots, every heading turns too), `--hide`, `--lock`,
+`--rename`, `--ungroup`; with no option it lists the members. `src/core/groups.ts` has the math.
 
 ## Pose file (`poses/*.pose.json`)
 
