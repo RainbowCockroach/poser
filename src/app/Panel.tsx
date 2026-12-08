@@ -27,12 +27,12 @@ import { Outliner, type ObjectRef } from './Outliner';
 import { Icon, type IconName } from './Icon';
 import { THUMBNAIL_PIXELS, Tile, type ThumbnailRequest } from './Thumbnail';
 import { LENS_PRESETS, MAX_FISHEYE_DEGREES, MAX_LENS_MM, MIN_FISHEYE_DEGREES, MIN_LENS_MM, type CameraView } from '../core/camera';
-import { partForControl, randomObjectColor, defaultScene, fileFromScene, newLightId, newPropId, sceneFromFile, type ExportRequest, type LightEntry, type SceneCharacter, type SceneFile, type SceneState } from './App';
+import { partForControl, randomObjectColor, defaultScene, fileFromScene, newLightId, newPropId, sceneFromFile, type ExportRequest, type LightEntry, type GroupEntry, type SceneCharacter, type SceneFile, type SceneState } from './App';
 // #endregion
 
 // #region Config
 // What the card shows: one of a character's three tabs, or the card of another kind of object.
-export type Mode = 'pose' | 'library' | 'body' | 'scene' | 'camera' | 'prop' | 'light';
+export type Mode = 'pose' | 'library' | 'body' | 'scene' | 'camera' | 'prop' | 'light' | 'group';
 export type ViewName = 'front' | 'side' | 'back' | 'three-quarter';
 
 const CHARACTER_TABS: { mode: Mode; label: string }[] = [
@@ -97,6 +97,14 @@ interface BackupFile {
 
 // #region Main flow
 interface PanelProps {
+  // The scene as saved: each object's own hidden and locked flags, for the objects list and for export.
+  sceneState: SceneState;
+  selectedGroupId: string | null;
+  pickedObjects: ObjectRef[];
+  onChangePicked: (objects: ObjectRef[]) => void;
+  onGroup: (objects: ObjectRef[]) => void;
+  onUngroup: (object: ObjectRef) => void;
+  onRenameGroup: (id: string, name: string) => void;
   characters: SceneCharacter[];
   sceneProps: PropEntry[];
   lights: LightEntry[];
@@ -147,7 +155,7 @@ interface PanelProps {
   onStartTouch: (part: string) => void;
   onFixOverlaps: () => void;
   onSelectObject: (object: ObjectRef) => void;
-  onToggleLock: (object: ObjectRef) => void;
+  onToggleLock: (object: ObjectRef, isOwnFlagOnly?: boolean) => void;
   onRemoveObject: (object: ObjectRef) => void;
   onShowLight: (id: string) => void;
   aimingLightId: string | null;
@@ -361,7 +369,7 @@ export function Panel(props: PanelProps) {
     }
   };
 
-  const sceneFile = () => fileFromScene({ characters, sceneProps: props.sceneProps, lights: props.lights, background: props.background, views: props.views }, props.getCameraView());
+  const sceneFile = () => fileFromScene(props.sceneState, props.getCameraView());
 
   const download = (data: object, fileName: string) => {
     const link = document.createElement('a');
@@ -427,13 +435,16 @@ export function Panel(props: PanelProps) {
   };
   const selectedProp = props.sceneProps.find((prop) => prop.id === props.selectedPropId) ?? null;
   const selectedLight = props.lights.find((light) => light.id === props.selectedLightId) ?? null;
+  const selectedGroup = props.sceneState.groups.find((group) => group.id === props.selectedGroupId) ?? null;
   const selectedObject: ObjectRef = isCharacterMode
     ? { kind: 'character', id: selected?.id ?? '' }
     : mode === 'prop'
       ? { kind: 'prop', id: selectedProp?.id ?? '' }
       : mode === 'light'
         ? { kind: 'light', id: selectedLight?.id ?? '' }
-        : { kind: mode, id: '' };
+        : mode === 'group'
+          ? { kind: 'group', id: selectedGroup?.id ?? '' }
+          : { kind: mode, id: '' };
   const cardTitle = isCharacterMode
     ? selected
       ? selectedControl && mode === 'pose'
@@ -444,7 +455,9 @@ export function Panel(props: PanelProps) {
       ? selectedProp ? PROP_KINDS[selectedProp.kind].label : 'Prop'
       : mode === 'light'
         ? selectedLight ? `${LIGHT_KINDS.find((entry) => entry.kind === selectedLight.kind)!.label} light` : 'Light'
-        : mode === 'camera' ? 'Camera' : 'Scene';
+        : mode === 'group'
+          ? selectedGroup?.name ?? 'Group'
+          : mode === 'camera' ? 'Camera' : 'Scene';
 
   // The card's top edge takes the selected character's or prop's color, to tell at a glance whose card this is.
   const cardColor = isCharacterMode ? selected?.profile.color : mode === 'prop' ? selectedProp?.color : undefined;
@@ -560,10 +573,14 @@ export function Panel(props: PanelProps) {
       )}
 
       <Outliner
-        characters={characters}
-        sceneProps={props.sceneProps}
-        lights={props.lights}
+        characters={props.sceneState.characters}
+        sceneProps={props.sceneState.sceneProps}
+        lights={props.sceneState.lights}
+        groups={props.sceneState.groups}
         selected={selectedObject}
+        picked={props.pickedObjects}
+        onChangePicked={props.onChangePicked}
+        onGroup={props.onGroup}
         onSelect={(object) => {
           props.onSelectObject(object);
           props.onFoldCard(false);
@@ -664,6 +681,8 @@ export function Panel(props: PanelProps) {
           )}
           {mode === 'prop' && selectedProp && (selectedProp.isLocked ? <LockedCard name={PROP_KINDS[selectedProp.kind].label} onUnlock={() => props.onToggleLock({ kind: 'prop', id: selectedProp.id })} onRemove={() => props.onRemoveObject({ kind: 'prop', id: selectedProp.id })} /> : <PropCard {...props} prop={selectedProp} />)}
           {mode === 'light' && selectedLight && (selectedLight.isLocked ? <LockedCard name="This light" onUnlock={() => props.onToggleLock({ kind: 'light', id: selectedLight.id })} onRemove={() => props.onRemoveObject({ kind: 'light', id: selectedLight.id })} /> : <LightCard {...props} light={selectedLight} />)}
+          {mode === 'group' && selectedGroup && (selectedGroup.isLocked ? <LockedCard name={selectedGroup.name} onUnlock={() => props.onToggleLock({ kind: 'group', id: selectedGroup.id })} onRemove={() => props.onRemoveObject({ kind: 'group', id: selectedGroup.id })} /> : <GroupCard {...props} group={selectedGroup} />)}
+          {mode === 'group' && !selectedGroup && <p className="hint">Pick rows in the objects list with "Pick" (or Shift-click), then "Group".</p>}
           {(mode === 'prop' && !selectedProp) || (mode === 'light' && !selectedLight) ? <p className="hint">Pick one in the list, or add one with "+ Add".</p> : null}
           {mode === 'scene' && <SceneCard {...props} />}
           {mode === 'camera' && <CameraEditor {...props} />}
@@ -1271,6 +1290,50 @@ function SceneCard({ background, selected, onChangeLights, onChangeBackground, o
         ))}
       </div>
       <ColorPicker label="Background" value={background} onChange={onChangeBackground} />
+    </>
+  );
+}
+
+function GroupCard({ group, sceneState, onRenameGroup, onUngroup, onSelectObject, onToggleLock, onToggleHidden, onRemoveObject }: PanelProps & { group: GroupEntry }) {
+  const [name, setName] = useState(group.name);
+  useEffect(() => setName(group.name), [group.name]);
+  const members: { object: ObjectRef; label: string; color: string }[] = [
+    ...sceneState.characters.filter((entry) => entry.groupId === group.id).map((entry) => ({ object: { kind: 'character' as const, id: entry.id }, label: entry.profile.name, color: entry.profile.color })),
+    ...sceneState.sceneProps.filter((entry) => entry.groupId === group.id).map((entry) => ({ object: { kind: 'prop' as const, id: entry.id }, label: PROP_KINDS[entry.kind].label, color: entry.color })),
+    ...sceneState.lights.filter((entry) => entry.groupId === group.id).map((entry) => ({ object: { kind: 'light' as const, id: entry.id }, label: `${LIGHT_KINDS.find((kind) => kind.kind === entry.kind)!.label} light`, color: entry.color })),
+  ];
+  const commitName = () => {
+    if (name.trim() && name.trim() !== group.name) onRenameGroup(group.id, name);
+    else setName(group.name);
+  };
+
+  return (
+    <>
+      <p className="hint">Drag the disk on the floor to slide the whole group, the arrow to lift it, the ring to turn it around its middle. A click on the stage still picks one member, to pose it.</p>
+      <label className="field">
+        <span>Name</span>
+        <input value={name} onChange={(event) => setName(event.target.value)} onBlur={commitName} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()} />
+      </label>
+      <div className="group-members">
+        {members.map((member) => (
+          <div key={`${member.object.kind}:${member.object.id}`} className="group-member">
+            <button className="group-member-name" onClick={() => onSelectObject(member.object)} title={`Select ${member.label}`}>
+              <span className="outliner-swatch" style={{ background: member.color }} />
+              <span>{member.label}</span>
+            </button>
+            <button className="icon-button" onClick={() => onUngroup(member.object)} aria-label={`Take ${member.label} out of the group`} title={`Take ${member.label} out of the group`}>
+              <Icon name="close" />
+            </button>
+          </div>
+        ))}
+      </div>
+      <p className="hint">To add more, pick this group and the objects in the list, then "Group".</p>
+      <div className="tools">
+        <Tool icon={group.isHidden ? 'eye-off' : 'eye'} label={group.isHidden ? 'Show' : 'Hide'} title="Hide or show everything in the group" onClick={() => onToggleHidden({ kind: 'group', id: group.id })} />
+        <Tool icon="lock" label="Lock" title="A locked group can't be clicked or moved (key L)" onClick={() => onToggleLock({ kind: 'group', id: group.id })} />
+        <Tool icon="ungroup" label="Ungroup" title="Keep the objects, drop the group (Ctrl/⌘ Shift G)" onClick={() => onUngroup({ kind: 'group', id: group.id })} />
+        <Tool icon="trash" label="Remove" title="Remove the group and everything in it (key Delete; undo brings it back)" isDanger onClick={() => onRemoveObject({ kind: 'group', id: group.id })} />
+      </div>
     </>
   );
 }
