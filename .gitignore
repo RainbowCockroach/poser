@@ -1,7 +1,6 @@
 node_modules
 dist
 .DS_Store
-scenes/*.png
 
 # Claude Code: personal settings and scratch files (renders, probes) that sessions leave behind
 .claude/*
@@ -12,3 +11,7 @@ scenes/*.png
 
 # Personal editor settings (window colors and the like)
 .vscode/
+
+# Scenes you build stay on your own computer; only the sample ships with the repo
+scenes/*
+!scenes/sample.scene.json

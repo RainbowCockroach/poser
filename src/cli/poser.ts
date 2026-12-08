@@ -29,7 +29,7 @@ import { encodePng } from './png.ts';
 interface SceneFile {
   format: 'poser.scene/1';
   characters: { profile: CharacterProfile; pose: Pose; locked?: boolean; hidden?: boolean }[];
-  props?: (SceneProp & { hidden?: boolean })[];
+  props?: (SceneProp & { locked?: boolean; hidden?: boolean })[];
   lights?: (SceneLight & { locked?: boolean; hidden?: boolean })[];
   background?: string;
   camera?: CameraView;
@@ -517,7 +517,7 @@ function readScene(args: Arguments): SceneFile {
     characters: data.characters.map((entry: { profile?: Partial<CharacterProfile>; pose?: Pose }) => ({ ...entry, profile: normalizeProfile(entry.profile ?? {}), pose: entry.pose ?? {} })),
     camera: typeof data.camera === 'object' && data.camera ? (normalizeView(data.camera) ?? undefined) : undefined,
     views: Array.isArray(data.views) ? data.views.map((view: Partial<CameraView>) => (typeof view === 'object' && view ? normalizeView(view) : null)).filter(Boolean) : undefined,
-    props: Array.isArray(data.props) ? data.props.filter((prop: unknown) => typeof prop === 'object' && prop).map(normalizeProp) : undefined,
+    props: Array.isArray(data.props) ? data.props.filter((prop: unknown) => typeof prop === 'object' && prop).map((prop: SceneProp & { hidden?: boolean; locked?: boolean }) => ({ ...normalizeProp(prop), ...(prop.locked === true && { locked: true }), ...(prop.hidden === true && { hidden: true }) })) : undefined,
     lights: Array.isArray(data.lights)
       ? data.lights
           .filter((light: unknown) => typeof light === 'object' && light)
