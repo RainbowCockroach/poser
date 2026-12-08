@@ -48,11 +48,13 @@ interface MannequinProps {
   onTapPart?: ((bone: string, clientX: number, clientY: number) => void) | null;
   // Plain colors with no light or shading, for shaping against a picture.
   isFlat?: boolean;
+  // Shaping on a computer: the body neither lights up under the pointer nor reacts to presses.
+  isInert?: boolean;
   // Hand editing: only this hand is solid and can be grabbed, one finger at a time.
   handFocus?: 'l' | 'r' | null;
 }
 
-export function Mannequin({ characterId, profile, pose, highlightedBones, targetBone, pinnedBones, isPencilOnly, isLocked, isPicking, onPick, onGrab, onLookCloser, onMenu, onTapPart, isFlat = false, handFocus = null }: MannequinProps) {
+export function Mannequin({ characterId, profile, pose, highlightedBones, targetBone, pinnedBones, isPencilOnly, isLocked, isPicking, onPick, onGrab, onLookCloser, onMenu, onTapPart, isFlat = false, isInert = false, handFocus = null }: MannequinProps) {
   const rig = useMemo(() => buildRig(profile), [profile]);
   const camera = useThree((state) => state.camera);
   const viewportHeight = useThree((state) => state.size.height);
@@ -190,6 +192,7 @@ export function Mannequin({ characterId, profile, pose, highlightedBones, target
   };
 
   const handlePointerDown = (event: ThreeEvent<PointerEvent>) => {
+    if (isInert) return;
     // Picking what to touch takes any character, locked ones too.
     if (isPicking) {
       if (event.nativeEvent.button !== 0) return;
@@ -263,6 +266,7 @@ export function Mannequin({ characterId, profile, pose, highlightedBones, target
 
   // Fingers have no hover: a tap would leave the highlight stuck on.
   const handlePointerMove = (event: ThreeEvent<PointerEvent>) => {
+    if (isInert) return;
     if (event.nativeEvent.pointerType === 'touch' || (isLocked && !isPicking)) return;
     const bone = grabbedBoneGroup(event.object, event.point).name;
     if (handFocus && (event.object.userData.isGrabArea || !isHandBone(bone, handFocus))) return;
